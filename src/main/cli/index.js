@@ -590,6 +590,12 @@ export async function runCliMain(argv = process.argv) {
           ...(result.draftUrlUnchanged !== undefined
             ? { draftUrlUnchanged: result.draftUrlUnchanged }
             : {}),
+           ...(result.draftUnverified === true
+             ? { draftUnverified: true }
+             : {}),
+           ...(result.needsAttention === true
+             ? { needsAttention: true }
+             : {}),
           ...(result.effectiveTitle
             ? { effectiveTitle: result.effectiveTitle }
             : {}),
@@ -612,6 +618,12 @@ export async function runCliMain(argv = process.argv) {
           // 草稿未确认场景透传诊断字段，便于 e2e/脚本消费（#42）
           ...(result.draftUrlUnchanged !== undefined
             ? { draftUrlUnchanged: result.draftUrlUnchanged }
+            : {}),
+          ...(result.draftVerified === false
+            ? { draftVerified: false }
+            : {}),
+          ...(result.draftUnverified === true
+            ? { draftUnverified: true }
             : {}),
           ...(result.failScreenshot
             ? { failScreenshot: result.failScreenshot }

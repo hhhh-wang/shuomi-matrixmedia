@@ -500,6 +500,8 @@ curl -X POST http://127.0.0.1:30088/publish \
 
 ## 开发环境 node 20
 
+客户端重构从[开发导航](./docs/README.md)开始，查看[阶段计划](./docs/客户端重构计划.md)、[硕米TV 素材接入清单](./docs/硕米TV画布素材接入实施清单.md)和[当前交接](./docs/重构交接.md)。
+
 ##### 使用 yarn 安装
 
 yarn

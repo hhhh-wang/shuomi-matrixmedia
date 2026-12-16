@@ -16,7 +16,12 @@
     class="menu-wrapper"
     :class="collapse ? '' : 'active-menu-wrapper'"
   >
-    <el-submenu :index="String(item.name || item.path)">
+    <el-submenu
+      :index="String(item.name || item.path)"
+      tabindex="0"
+      @keydown.enter.native.self.prevent="toggleGroup"
+      @keydown.space.native.self.prevent="toggleGroup"
+    >
       <template slot="title">
         <span
           v-if="!collapse"
@@ -26,7 +31,7 @@
           @click.stop
           >⋮⋮</span
         >
-        <span v-if="item.meta && item.meta.title" class="group-title">{{
+        <span v-if="item.meta && item.meta.title" class="group-title" :title="item.meta.title">{{
           item.meta.title
         }}</span>
       </template>
@@ -62,7 +67,8 @@
               :icon-class="child.meta.icon"
             />
             <!-- 账号项（带 group）拼上账号名；数据统计等按「分组×平台」共享的菜单仍只显示平台 -->
-            <span v-if="child.meta && child.meta.title">{{
+            <span v-if="child.meta && child.meta.title" class="account-label"
+              :title="child.meta.group ? accountDisplayLabel(child.meta) : child.meta.title">{{
               child.meta.group ? accountDisplayLabel(child.meta) : child.meta.title
             }}</span>
           </el-menu-item>
@@ -124,6 +130,9 @@ export default {
   },
   methods: {
     accountDisplayLabel,
+    toggleGroup(event) {
+      event.currentTarget.querySelector(".el-submenu__title").click();
+    },
     resolvePath(...paths) {
       return this.basePath + "/" + paths[0];
     },
@@ -156,6 +165,12 @@ export default {
 @import "@/styles/variables.scss";
 
 .menu-wrapper {
+  ::v-deep .el-submenu:focus-visible > .el-submenu__title,
+  ::v-deep a:focus-visible .el-menu-item {
+    outline: 2px solid var(--acc, $primaryColor);
+    outline-offset: -3px;
+  }
+
   ::v-deep .el-submenu__title {
     height: 40px;
     line-height: 40px;
@@ -164,7 +179,7 @@ export default {
     font-weight: 600;
     display: flex;
     align-items: center;
-    padding-right: 12px !important;
+    padding-right: 38px !important;
 
     &:hover {
       background-color: $menuHover;
@@ -209,8 +224,10 @@ export default {
   cursor: grabbing;
 }
 
-.group-title {
+.group-title,
+.account-label {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

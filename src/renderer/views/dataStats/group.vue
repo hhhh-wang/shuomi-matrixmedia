@@ -3,7 +3,7 @@
     <div class="page-head">
       <img v-if="ptIcon" class="pt-icon" :src="ptIcon" alt="" />
       <div class="head-text">
-        <h2 class="page-title">{{ groupName }} · {{ platform }}</h2>
+        <h2 class="page-title">{{ groupName }} · {{ accountLabel }}</h2>
         <p v-if="lastCollectText" class="page-desc">上次同步：{{ lastCollectText }}</p>
       </div>
       <div class="head-actions">
@@ -46,6 +46,11 @@ import CollectLogDialog from "./components/CollectLogDialog.vue";
 import { PT_ICONS } from "./ptIcons";
 import { dailyToRows } from "./statsUtils";
 import {
+  accountDisplayLabel,
+  buildAccountPartitionOf,
+  recordGroupOf,
+} from "../../../shared/accountIdentity.js";
+import {
   buildCollectAccounts,
   collectAccounts,
   getAccountStats,
@@ -57,6 +62,7 @@ export default {
   components: { StatsOverview, PublishGrowth, CollectLogDialog },
   data() {
     return {
+      account: this.$route.meta,
       activeTab: "stats",
       daily: {},
       works: [],
@@ -68,10 +74,16 @@ export default {
   },
   computed: {
     groupName() {
-      return (this.$route.meta && this.$route.meta.phone) || "未命名分组";
+      return recordGroupOf(this.account) || "未命名分组";
+    },
+    partition() {
+      return buildAccountPartitionOf(this.account, this.platform);
+    },
+    accountLabel() {
+      return accountDisplayLabel(this.account);
     },
     platform() {
-      return (this.$route.meta && this.$route.meta.pt) || "";
+      return this.account.pt || "";
     },
     ptIcon() {
       return PT_ICONS[this.platform] || "";
@@ -88,24 +100,33 @@ export default {
       )}:${p(d.getMinutes())}`;
     },
   },
-  created() {
+  // 主布局按路径和记录 id 缓存页面。仅在本页激活时读取，避免所有缓存实例同时响应路由。
+  activated() {
+    this.account = this.$route.meta;
     this.refresh();
+  },
+  deactivated() {
+    this.logVisible = false;
   },
   methods: {
     async refresh() {
-      const data = await getAccountStats(this.groupName, this.platform);
+      const partition = this.partition;
+      const data = await getAccountStats(this.groupName, this.platform, partition);
+      if (this.account !== this.$route.meta || partition !== this.partition) return;
       this.daily = data.daily || {};
       this.works = data.works || [];
       this.meta = data.meta || {};
     },
     async openLogs() {
+      const partition = this.partition;
       const all = await getCollectLogs();
+      if (this.account !== this.$route.meta || partition !== this.partition) return;
       // 平台页只看本账号相关的记录（其它账号行灰显太多，直接过滤任务里无关行）
       this.logs = all
         .map((log) => ({
           ...log,
           results: (log.results || []).filter(
-            (r) => r.group === this.groupName && r.platform === this.platform
+            (r) => r.platform === this.platform && r.partition === partition
           ),
         }))
         .filter((log) => log.results.length > 0);
@@ -114,7 +135,7 @@ export default {
     async syncThis() {
       if (this.syncing) return;
       const accounts = buildCollectAccounts(
-        (g, p) => g === this.groupName && p === this.platform
+        (g, p, partition) => g === this.groupName && p === this.platform && partition === this.partition
       );
       if (!accounts.length) {
         this.$message.warning("该账号不存在或不参与统计");
@@ -131,7 +152,7 @@ export default {
         }
       } finally {
         this.syncing = false;
-        await this.refresh();
+        if (this.account === this.$route.meta) await this.refresh();
       }
     },
   },

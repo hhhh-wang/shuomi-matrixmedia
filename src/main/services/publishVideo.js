@@ -512,9 +512,17 @@ async function runSingleFilePublishInner(
           });
           updateRecord(completion.recordStatus, completion.message, {
             failScreenshot: payload && payload.failScreenshot,
+            publishMode: completion.savedAsDraft ? "draft" : "publish",
+            outcome: payload && payload.outcome,
+            needsAttention: Boolean(
+              completion.needsAttention || completion.fallbackDraft || completion.publishAbnormal ||
+              completion.recordStatus === "draft_unverified"
+            ),
+            draftVerified: payload && payload.draftVerified,
+            draftUnverified: completion.draftUnverified === true,
+            draftUrlUnchanged: payload && payload.draftUrlUnchanged,
             ...(schedule.mode === "native" ? {
               nativeScheduleVerified: completion.nativeScheduled === true,
-              outcome: payload && payload.outcome,
             } : {}),
           });
           finish({
@@ -524,7 +532,10 @@ async function runSingleFilePublishInner(
             id: recordId,
             publishMode: completion.savedAsDraft ? "draft" : "publish",
             outcome: payload && payload.outcome,
-            needsAttention: Boolean(completion.needsAttention || completion.fallbackDraft || completion.publishAbnormal),
+            needsAttention: Boolean(
+              completion.needsAttention || completion.fallbackDraft || completion.publishAbnormal ||
+              completion.recordStatus === "draft_unverified"
+            ),
             nativeScheduleVerified: schedule.mode === "native"
               ? completion.nativeScheduled === true : undefined,
             nativeScheduled: completion.nativeScheduled,
@@ -535,6 +546,7 @@ async function runSingleFilePublishInner(
             // 草稿保存结果校验字段（#42），供 CLI JSON 透传给 e2e/脚本消费；
             // undefined 时 JSON.stringify 自动省略，保持老版本输出兼容
             draftVerified: payload && payload.draftVerified,
+            draftUnverified: completion.draftUnverified === true,
             draftUrlUnchanged: payload && payload.draftUrlUnchanged,
             ...(payload && payload.failScreenshot
               ? { failScreenshot: payload.failScreenshot }

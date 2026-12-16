@@ -222,7 +222,7 @@ function changeData(payload) {
   }
 }
 
-function changeDataUnsafe({ item, fileName, type } = {}) {
+function changeDataUnsafe({ item, fileName, type, expectedTaskId, expectedStatus, buildUpdate } = {}) {
   const folder = resolveDataFolder(fileName);
   if (!folder.ok) {
     return { success: false, message: folder.message };
@@ -292,7 +292,6 @@ function changeDataUnsafe({ item, fileName, type } = {}) {
             isSamePushDataRecord(existingItem, newItem)
         );
         const isDuplicate = duplicateIndex !== -1;
-        console.log("isDuplicate是否存在相同的数据", isDuplicate);
         // 只有不是重复数据时才添加
         if (!isDuplicate) {
           const attemptCount = Number(newItem.publishAttemptCount) || 1;
@@ -314,6 +313,7 @@ function changeDataUnsafe({ item, fileName, type } = {}) {
             // 能覆盖旧值（含显式空值），与文档「重跑干跑即可刷新登记」一致。
             ...oldItem,
             ...newItem,
+            taskId: newItem.taskId ?? null,
             id: oldItem.id || newItem.id,
             createTime: oldItem.createTime || newItem.createTime,
             publishAttemptCount: attemptCount,
@@ -321,7 +321,7 @@ function changeDataUnsafe({ item, fileName, type } = {}) {
             // 成败计数保留历史累计（newItem 登记时只是初始 0，结果回写走 update 按 id 覆盖）
             publishSuccessCount: Number(oldItem.publishSuccessCount) || 0,
             publishFailCount: Number(oldItem.publishFailCount) || 0,
-            publishStatus: "publishing",
+            publishStatus: newItem.publishStatus || "publishing",
             // 重新发布已开始，清掉上一轮的失败截图，避免回看到旧画面
             failScreenshot: "",
             lastPublishMessage: "重新发布中",
@@ -346,7 +346,17 @@ function changeDataUnsafe({ item, fileName, type } = {}) {
       if (index === -1) {
         return { success: false, message: `未找到 id=${item.id} 的记录` };
       }
-      list[index] = { ...list[index], ...item };
+      const current = list[index];
+      if (folder.name === "pushData") {
+        // 任务可能在下载、上传或等待回执期间被重发。读、校验和写回在主进程同步完成。
+        const statuses = Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
+        if ((expectedTaskId !== undefined && (current.taskId ?? null) !== expectedTaskId) ||
+            (expectedStatus !== undefined && !statuses.includes(current.publishStatus))) {
+          return { success: false, conflict: true, message: "当前任务已变更，请刷新发布记录" };
+        }
+        if (typeof buildUpdate === "function") item = { ...item, ...buildUpdate(current) };
+      }
+      list[index] = { ...current, ...item };
       writeDayData(filePath, list);
       return { success: true, data: list };
     }

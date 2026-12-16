@@ -1,0 +1,38 @@
+/* 发布表单只滚动内容区，缩放或展开更多字段时保留底部操作。 */
+.publish-dialog > .el-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  margin-bottom: 5vh;
+}
+
+.publish-dialog > .el-dialog > .el-dialog__body {
+  min-height: 0;
+  overflow: auto;
+  padding-block: 16px;
+}
+
+.publish-dialog > .el-dialog > .el-dialog__footer {
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.publish-dialog .publish-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.publish-dialog .publish-footer > .el-button + .el-button {
+  margin-left: 0;
+}
+
+.publish-dialog .publish-summary {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-2);
+  text-align: left;
+  overflow-wrap: anywhere;
+}

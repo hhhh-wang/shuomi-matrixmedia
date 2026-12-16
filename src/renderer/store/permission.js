@@ -21,6 +21,7 @@ import {
   recordAccountKeyOf,
 } from "../../shared/accountIdentity.js";
 import { safeRouteSegment } from "@/utils/safeRouteSegment";
+import { resolveRouteModuleKey, workspacePath } from "../../shared/routeModuleKey.js";
 
 const getCookieTaskHandlers = new Map();
 let getCookieListenerBound = false;
@@ -49,7 +50,7 @@ function fetchAccountsWithRetry(retryLeft = 10, intervalMs = 800) {
   return dataRequest({
     type: "get",
     fileName: "account",
-    pageSize: 9999,
+    item: { page: 1, pageSize: 10000 },
   }).then((r) => {
     const ok = r && typeof r === "object" && r.data != null;
     if (!ok && retryLeft > 0) {
@@ -62,22 +63,18 @@ function fetchAccountsWithRetry(retryLeft = 10, intervalMs = 800) {
 }
 
 function addFetchRoute(routes) {
-  return new Promise((resolve) => {
-    // 统一走 dataRequest：自动附内置服务令牌（打包下无 Origin 也能过守卫）
-    fetchAccountsWithRetry()
+  return fetchAccountsWithRetry()
       .then((r) => {
-        const endData = {};
-        const payload = r && typeof r === "object" ? r : {};
-        const raw =
-          payload.data != null &&
-          typeof payload.data === "object" &&
-          !Array.isArray(payload.data)
-            ? payload.data
-            : {};
+        if (!r || !r.data || typeof r.data !== "object" || Array.isArray(r.data) || r.success === false) {
+          throw new Error((r && r.message) || "读取媒体账号失败");
+        }
+        const endData = Object.create(null);
+        const raw = r.data;
         const groupOrderMap = buildGroupOrderMap(raw);
 
         for (const item in raw) {
           const v = raw[item];
+          if (!Array.isArray(v)) continue;
           v.forEach((i) => {
             if (!i || !i.phone) return;
             // 新分组模型：侧边栏分组 = group 字段（回退历史 phone "-" 前缀），
@@ -155,27 +152,16 @@ function addFetchRoute(routes) {
         sortedRoutes.forEach((route) => {
           routes.push(route);
         });
-        // 数据统计模块：与媒体平台管理同源的「分组 → 平台」二级导航（顺序一致）
+        // 与媒体管理复用子路径和账号身份，同组同平台的不同账号各有统计页。
         sortedRoutes.forEach((route) => {
           const phone = route.meta && route.meta.phone;
           if (!phone) return;
-          const statsChildren = (route.children || [])
-            .map((child) => {
-              const pt = child.meta && child.meta.pt;
-              if (!pt) return null;
-              return {
-                path: pt,
-                name: `dataStats-${phone}-${pt}`,
-                component: () => import("@/views/dataStats/group"),
-                meta: { title: pt, phone, pt },
-              };
-            })
-            .filter(Boolean)
-            // 同分组同平台多账号共享一份（分组 × 平台）统计数据，路由去重
-            .filter(
-              (child, idx, arr) =>
-                arr.findIndex((c) => c.path === child.path) === idx
-            );
+          const statsChildren = (route.children || []).map((child) => ({
+            path: child.path,
+            name: `dataStats-${phone}-${child.path}`,
+            component: () => import("@/views/dataStats/group"),
+            meta: { ...child.meta, navModule: "dataStats" },
+          }));
           routes.push({
             path: "/data-stats/group/" + safeRouteSegment(phone),
             name: `dataStats-${phone}`,
@@ -189,46 +175,39 @@ function addFetchRoute(routes) {
             children: statsChildren,
           });
         });
-        localStorage.setItem("accountTree", JSON.stringify(endData));
-
-        resolve(routes);
+        return { routes, endData };
       });
-  });
 }
 
 export const usePermissionStore = defineStore({
   id: "permission",
   state: () => ({
     routers: [],
+    lastWorkspace: {},
+    routeRequest: 0,
   }),
   actions: {
-    GenerateRoutes() {
-      return new Promise(async (resolve) => {
-        let accessedRouters = [];
-        accessedRouters = await addFetchRoute(accessedRouters);
+    async GenerateRoutes() {
+      const request = ++this.routeRequest;
+      const { routes, endData } = await addFetchRoute([]);
+      if (request !== this.routeRequest) return this.routers;
 
-        const newRouter = new VueRouter({
-          routes: constantRouterMap,
+      // addRoute 会逐条重匹配当前地址，旧组可能在新组注册前就被通配路由重定向。
+      const nextRoutes = constantRouterMap.concat(routes);
+      const nextRouter = new VueRouter({ routes: nextRoutes });
+      localStorage.setItem("accountTree", JSON.stringify(endData));
+      router.matcher = nextRouter.matcher;
+      this.routers = nextRoutes;
+
+      const current = router.currentRoute;
+      const moduleKey = resolveRouteModuleKey(current);
+      if (current.meta.pt && (moduleKey === "accountManager" || moduleKey === "dataStats")) {
+        const path = workspacePath(routes, moduleKey, current) || "/data-stats";
+        await router.replace({ path, query: current.query, hash: current.hash }).catch((error) => {
+          if (!VueRouter.isNavigationFailure(error)) throw error;
         });
-
-        router.matcher = newRouter.matcher;
-
-        accessedRouters.forEach((item) => {
-          router.addRoute(item);
-        });
-
-        this.routers = constantRouterMap.concat(accessedRouters);
-
-        const { fullPath } = router.currentRoute;
-        if (fullPath && fullPath !== "/") {
-          const resolved = router.resolve(fullPath);
-          if (resolved.route.matched.length) {
-            router.replace(fullPath).catch(() => {});
-          }
-        }
-
-        resolve(this.routers);
-      });
+      }
+      return this.routers;
     },
   },
 });

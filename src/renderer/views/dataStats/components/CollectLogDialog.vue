@@ -24,11 +24,11 @@
         </template>
       </el-table-column>
       <el-table-column label="分组" width="110" prop="group" />
-      <el-table-column label="平台" width="110">
+      <el-table-column label="平台账号" width="150" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="platform-cell">
             <img v-if="ptIcon(row.platform)" class="pt-icon" :src="ptIcon(row.platform)" alt="" />
-            {{ row.platform }}
+            {{ accountDisplayLabel(row, row.platform) }}
           </span>
         </template>
       </el-table-column>
@@ -61,6 +61,7 @@
 
 <script>
 import { PT_ICONS } from "../ptIcons";
+import { accountDisplayLabel } from "../../../../shared/accountIdentity.js";
 import copyToClipboard from "@/utils/copy";
 
 export default {
@@ -100,6 +101,7 @@ export default {
     },
   },
   methods: {
+    accountDisplayLabel,
     spanMethod({ row, columnIndex }) {
       if (columnIndex !== 0) return undefined;
       if (row.taskRowspan > 0) return { rowspan: row.taskRowspan, colspan: 1 };

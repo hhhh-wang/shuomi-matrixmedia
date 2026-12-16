@@ -81,6 +81,10 @@ function isInProgressStatus(record) {
 
 function matchRecordForEntry(record, entry) {
   if (!record || !entry) return false;
+  if (record.publishRunPid && Number(record.publishRunPid) !== Number(entry.pid)) return false;
+  if (record.taskId && entry.taskId && String(record.taskId) !== String(entry.taskId)) {
+    return false;
+  }
   if (entry.recordId) {
     return String(record.id || "") === String(entry.recordId);
   }
@@ -95,9 +99,27 @@ function matchRecordForEntry(record, entry) {
   return true;
 }
 
+function interruptedPatch(record, pid, nowMs) {
+  return {
+    publishStatus: "failed",
+    publishRunPid: null,
+    publishFailCount: (Number(record.publishFailCount) || 0) + 1,
+    lastPublishMessage: `发布进程已异常退出（PID ${pid || "未知"}），未收到完成回执`,
+    lastPublishAt: nowMs,
+  };
+}
+
+// 下载中和排队中的尝试还没有窗口登记，按认领该尝试的主进程判断。
+function interruptedRunPatch(record, nowMs = Date.now()) {
+  const pid = Number(record?.publishRunPid);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (!["publishing", "drafting"].includes(record.publishStatus) || isPidAlive(pid)) return null;
+  return interruptedPatch(record, pid, nowMs);
+}
+
 /**
  * 将已退出 PID 的窗口索引条目回写到 pushData（publishing/drafting → failed）。
- * 严格跳过仍由存活进程持有的 recordId，以及 lastPublishAt 晚于 entry.startedAt + 15s 的同日重发记录。
+ * 跳过仍有存活进程持有的记录。按 taskId 排除同日重发，旧记录用 15 秒窗口判断。
  */
 function reconcileDeadEntriesToPushData({
   deadEntries = [],
@@ -155,26 +177,20 @@ function reconcileDeadEntriesToPushData({
           break;
         }
         const recLastAt = Number(rec.lastPublishAt || 0);
-        if (entryStartedAt > 0 && recLastAt > entryStartedAt + RETRY_GRACE_MS) {
+        if ((!entry.taskId || !rec.taskId) && entryStartedAt > 0 && recLastAt > entryStartedAt + RETRY_GRACE_MS) {
           // 同日重发复用 id：新任务已在旧死进程之后启动，禁止误覆盖
           matched = true;
           break;
         }
-        list[i] = {
-          ...rec,
-          publishStatus: "failed",
-          publishFailCount: (Number(rec.publishFailCount) || 0) + 1,
-          lastPublishMessage: `发布进程已异常退出（PID ${entry.pid || "未知"}），未收到完成回执`,
-          lastPublishAt: nowMs,
-        };
+        list[i] = { ...rec, ...interruptedPatch(rec, entry.pid, nowMs) };
         changed = true;
-        reconciled++;
         matched = true;
         break;
       }
       if (changed) {
         try {
           writeJsonAtomic(dayFile, list);
+          reconciled++;
         } catch (err) {
           console.warn(
             "[publish-reconcile] 回写 pushData 失败:",
@@ -192,7 +208,7 @@ function reconcileDeadEntriesToPushData({
 /**
  * 综合巡检与修复陈旧的 publishing / drafting 记录：
  * 1) 依据 active-publish-windows.json 中已死亡 PID 精确回写对应 pushData 记录，并清理死条目；
- * 2) 兜底清理超过 maxAgeMs（默认 4h10m）且无存活窗口持有的孤儿 publishing / drafting 记录
+ * 2) 已认领的排队、下载任务检查主进程，旧记录按 maxAgeMs（默认 4h10m）兜底
  *    （仅处理带有明确时间戳 lastPublishAt / createTime > 0 的记录，保护无时间戳单测夹具）。
  */
 function reconcileStalePushData({
@@ -278,6 +294,15 @@ function reconcileStalePushData({
         const st = String(rec.publishStatus || "").toLowerCase();
         if (st !== "publishing" && st !== "drafting") continue;
         if (rec.id && aliveRecordIds.has(String(rec.id))) continue;
+        if (rec.publishRunPid) {
+          const patch = interruptedRunPatch(rec, nowMs);
+          if (patch) {
+            list[i] = { ...rec, ...patch };
+            changed = true;
+            result.deadReconciled++;
+          }
+          continue;
+        }
         const ts = Number(rec.lastPublishAt || rec.createTime || 0);
         // 无时间戳的记录（如历史/测试夹具）不做龄期兜底，防止误改
         if (!(ts > 0)) continue;
@@ -309,6 +334,7 @@ module.exports = {
   DEFAULT_ORPHAN_MAX_AGE_MS,
   writeJsonAtomic,
   isPidAlive,
+  interruptedRunPatch,
   reconcileDeadEntriesToPushData,
   reconcileStalePushData,
 };

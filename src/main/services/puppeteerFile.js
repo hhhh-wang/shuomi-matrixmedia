@@ -29,6 +29,11 @@ import { normalizeVideoMetadata } from "../../shared/videoMetadata.js";
 import { capturePublishFailureScreenshot } from "./upLoad/failureScreenshot.js";
 import { resolvePublishCompletion } from "../../shared/publishResult.js";
 import { emitActivityEvent } from "./activityEvents.js";
+import { changeData } from "../server/utils.js";
+import { createGuiPublishHistory } from "./guiPublishHistory.js";
+import { isInternalAppUrl } from "../../shared/navigationGuard.js";
+
+const guiPublishHistory = createGuiPublishHistory({ changeData });
 
 /**
  * 活动中心埋点（仅事件上报，不改变任务行为/回执/退出码）：
@@ -44,6 +49,7 @@ function activityBaseOf(data) {
   const d = (data && data.data) || {};
   return {
     recordId: data && data.recordId != null ? data.recordId : null,
+    recordDate: data?.recordDate || "",
     taskId: data && data.taskId != null ? data.taskId : null,
     pt: String((data && data.pt) || ""),
     title: String(
@@ -62,9 +68,9 @@ function wrapActivityTransport(data, transport) {
       try {
         if (channel === "puppeteerFile-done") {
           const payload = args[0] || {};
-          const status = payload.skipped
+          const status = payload.skipped && !payload.nativeSubmitAttempted
             ? "skipped"
-            : resolvePublishCompletion(payload).recordStatus;
+            : resolvePublishCompletion({ ...data, ...payload }).recordStatus;
           emitActivityEvent({
             kind: "done",
             ...activityBaseOf(data),
@@ -153,9 +159,18 @@ puppeteer.use(StealthPlugin());
 /**
  * IPC 事件适配为与 CLI 共用的 transport（仅依赖 .reply）
  */
-export function createIpcTransport(ipcEvent) {
+export function createIpcTransport(ipcEvent, data) {
   return {
     reply(channel, ...args) {
+      if (data && ["puppeteerFile-done", "puppeteer-noLogin"].includes(channel)) {
+        try {
+          const result = guiPublishHistory.complete(data, args[0], channel);
+          args[0] = { ...args[0], historyPersisted: result.success === true || result.conflict === true };
+        } catch (error) {
+          console.error("[publish] GUI 发布结果写入失败:", error?.message || error);
+          args[0] = { ...args[0], historyPersisted: false };
+        }
+      }
       ipcEvent.reply(channel, ...args);
     },
   };
@@ -165,6 +180,21 @@ export function createPuppeteerTaskRuntime({ runTask }) {
   const taskQueue = [];
   let taskBusy = false;
   let activeTask = null;
+
+  // 排队时尚无窗口，移出队列也要让调用方结束等待并写入最终状态。
+  function cancelQueuedTask(task, reason) {
+    try {
+      task.transport?.reply?.("puppeteerFile-done", {
+        ...task.data,
+        status: false,
+        interrupted: true,
+        message: reason,
+      });
+    } catch (_) {}
+    try {
+      task.userOnFinish?.();
+    } catch (_) {}
+  }
 
   const processNextTask = () => {
     if (taskBusy) return;
@@ -235,12 +265,13 @@ export function createPuppeteerTaskRuntime({ runTask }) {
       );
     },
     cancelPuppeteerTasks(reason = "上传任务已主动中断") {
-      const queued = taskQueue.length;
-      taskQueue.splice(0, taskQueue.length);
+      const removed = taskQueue.splice(0);
+      const queued = removed.length;
       const active = activeTask && taskBusy ? 1 : 0;
       if (activeTask && taskBusy) {
         activeTask.cancel(reason);
       }
+      for (const task of removed) cancelQueuedTask(task, reason);
       return {
         active,
         queued,
@@ -265,21 +296,7 @@ export function createPuppeteerTaskRuntime({ runTask }) {
       );
       if (idx !== -1) {
         const [removed] = taskQueue.splice(idx, 1);
-        try {
-          if (removed && removed.transport && typeof removed.transport.reply === "function") {
-            removed.transport.reply("puppeteerFile-done", {
-              ...(removed.data || {}),
-              status: false,
-              interrupted: true,
-              message: reason,
-            });
-          }
-        } catch (_) {}
-        try {
-          if (removed && typeof removed.userOnFinish === "function") {
-            removed.userOnFinish();
-          }
-        } catch (_) {}
+        cancelQueuedTask(removed, reason);
         return { cancelled: true, scope: "queued" };
       }
       return { cancelled: false, scope: "none" };
@@ -428,9 +445,25 @@ function isExpectedPublishUrl(data, currentUrl) {
 /**
  * 注册渲染进程 `puppeteerFile` IPC，与历史行为一致
  */
-export function registerPuppeteerIpc() {
+export function registerPuppeteerIpc({ mainWindow, devOrigins = [] } = {}) {
   ipcMain.on("puppeteerFile", async (event, args) => {
-    enqueueTask(args, createIpcTransport(event));
+    if (args?.recordId != null) {
+      const result = guiPublishHistory.markStarted(args);
+      if (!result.success) {
+        event.reply("puppeteerFile-done", { ...args, status: false, historyPersisted: true,
+          message: "历史任务已变更或无法写入，请核对记录后重试" });
+        return;
+      }
+    }
+    enqueueTask(args, createIpcTransport(event, args));
+  });
+  ipcMain.handle("publish:record-completion", (event, payload) => {
+    const url = event.senderFrame?.url || "";
+    if (!mainWindow || event.sender !== mainWindow.webContents ||
+        !isInternalAppUrl(url, { appRoot: app.getAppPath(), devOrigins })) {
+      return { success: false, message: "发布回执来源无效" };
+    }
+    return guiPublishHistory.complete(payload);
   });
   ipcMain.on("puppeteerFile:cancelAll", (event, args = {}) => {
     const result = cancelPuppeteerTasks(args.reason);
@@ -1341,8 +1374,7 @@ async function doUpload(data, transport, queueDone, runtimeTask) {
                 loginRequired: true,
                 message,
               });
-              // 必须成对补发 puppeteerFile-done：GUI 发布记录只由该事件驱动，
-              // 只发 noLogin 会让记录永远停在初始的「保存草稿中 / 发布中」。
+              // 同时通知登录巡检和等待最终回执的调用方。
               safeReply("puppeteerFile-done", {
                 ...data,
                 status: false,

@@ -1,4 +1,5 @@
 import { validateToutiaoArticleFile } from "./toutiaoArticleFile.js";
+import { LOCAL_VIDEO_EXTENSIONS, readBatchVideoRows, resolveBatchFiles } from "./batchVideoFiles.js";
 import {
   ipcMain,
   dialog,
@@ -6,6 +7,8 @@ import {
   app as electronApp,
   shell,
   safeStorage,
+  net,
+  session,
 } from "electron";
 import { spawn } from "child_process";
 import Server from "../server/index";
@@ -25,6 +28,7 @@ import { isInternalAppUrl } from "../../shared/navigationGuard";
 import { installSameSitePopupPolicy } from "./windowNavigationGuard.js";
 import { registerTelemetryPreferenceIpc } from "./telemetryPreferenceIpc.js";
 import { registerAiContentIpc } from "./aiContentIpc.js";
+import { registerCanvasIpc } from "./canvasIpc.js";
 import { createAiKeyStore } from "./aiKeyStore.js";
 import { registerDataStatsIpc } from "./dataStats/index.js";
 import { runSphChromeLogin } from "./cliLogin/sphChromeLogin.js";
@@ -40,7 +44,7 @@ import path from "path";
 import xlsx from "xlsx";
 
 export default {
-  async Mainfunc(IsUseSysTitle) {
+  async Mainfunc(IsUseSysTitle, mainWindow) {
     // 内置服务（localhost:30088）的随机令牌，只发放给自家页面：
     // 打包后主窗口是 file://，dev 模式是 http://localhost:xxxx；
     // 账号登录窗等加载的外部平台页面一律拒绝，防止令牌外泄。
@@ -65,6 +69,10 @@ export default {
     });
 
     registerTelemetryPreferenceIpc(ipcMain);
+    registerCanvasIpc(ipcMain, {
+      mainWindow, app: electronApp, BrowserWindow, session, net, shell,
+      devOrigins: process.env.NODE_ENV === "development" ? [winURL] : [],
+    });
 
     // AI 生成标题 / 正文 / 标签：Key 加密存在 userData，请求只在主进程发出
     registerAiContentIpc(ipcMain, {
@@ -104,7 +112,9 @@ export default {
     }));
 
     // puppeteerFile 上传文件发布，获取登录状态
-    registerPuppeteerIpc();
+    registerPuppeteerIpc({ mainWindow,
+      devOrigins: process.env.NODE_ENV === "development" ? [winURL] : [],
+    });
     registerScheduledPublishIpc();
     registerSphWindowProductsIpc(ipcMain);
     registerSphEntityOptionsIpc(ipcMain);
@@ -544,7 +554,7 @@ export default {
           filters: [
             {
               name: "Video",
-              extensions: ["mp4", "mov", "mkv", "avi", "webm", "m4v"],
+              extensions: LOCAL_VIDEO_EXTENSIONS,
             },
           ],
         }
@@ -644,128 +654,15 @@ export default {
         return null;
       const filePath = result.filePaths[0];
       try {
-        const workbook = xlsx.readFile(filePath);
-        const sheetName = workbook.SheetNames[0];
-        const sheet = workbook.Sheets[sheetName];
-        const rows = xlsx.utils.sheet_to_json(sheet, { defval: "" });
-        // 清洗 xlsx 单元格：去 BOM / 零宽 / NBSP / 换行 / 前后空白。
-        // trim() 处理不了 ﻿ / ​ /  ，这些是从网页复制单元格最常踩的坑。
-        const cleanCell = (v) =>
-          String(v || "")
-            .replace(/[﻿​‌‍ ]/g, "")
-            .replace(/[\r\n\t]/g, "")
-            .trim();
-        // Normalize: support Chinese and semantic English column headers.
-        // 列头本身也可能带不可见字符，做一份归一化映射。
-        const normalizedRows = rows
-          .map((row) => {
-            const map = {};
-            Object.keys(row).forEach((k) => {
-              const key = cleanCell(k).toLowerCase();
-              map[key] = row[k];
-            });
-            return {
-              fileName: cleanCell(
-                map["文件名"] != null
-                  ? map["文件名"]
-                  : map["filename"] != null
-                  ? map["filename"]
-                  : map["file"] || ""
-              ),
-              title: cleanCell(
-                map["标题"] != null ? map["标题"] : map["title"] || ""
-              ),
-              description: cleanCell(
-                map["简介"] != null
-                  ? map["简介"]
-                  : map["description"] != null
-                  ? map["description"]
-                  : ""
-              ),
-              shortTitle: cleanCell(
-                map["视频号短标题"] != null
-                  ? map["视频号短标题"]
-                  : map["shorttitle"] != null
-                  ? map["shorttitle"]
-                  : ""
-              ),
-              tags: cleanCell(
-                map["标签"] != null ? map["标签"] : map["tags"] || ""
-              ),
-              coverPath: cleanCell(
-                map["封面"] != null
-                  ? map["封面"]
-                  : map["cover"] != null
-                  ? map["cover"]
-                  : map["coverpath"] || ""
-              ),
-            };
-          })
-          .filter((r) => r.fileName);
-        return normalizedRows;
+        return readBatchVideoRows(filePath);
       } catch (e) {
         return { error: e && e.message ? e.message : String(e) };
       }
     });
 
-    // 校验 + 解析批量发布的真实文件路径：
-    // - 拼 dirPath + fileName
-    // - 如果 fileName 没带后缀（或后缀对不上磁盘大小写），自动在目录里找匹配
-    // - 返回每条 { fileName, resolvedPath, exists, matchedFileName }
     ipcMain.handle("resolveBatchFiles", async (event, payload) => {
       try {
-        const dirPath = payload && payload.dirPath;
-        const fileNames = (payload && payload.fileNames) || [];
-        if (!dirPath) return { error: "缺少目录路径" };
-        if (!fs.existsSync(dirPath)) return { error: "目录不存在: " + dirPath };
-        const dirEntries = fs.readdirSync(dirPath);
-        // 建立 normalize 后的索引：忽略大小写 + 去不可见字符 -> 实际文件名
-        const norm = (s) =>
-          String(s || "")
-            .replace(/[﻿​‌‍ ]/g, "")
-            .replace(/[\r\n\t]/g, "")
-            .trim()
-            .toLowerCase();
-        const indexByName = new Map(); // 全名（含扩展名）
-        const indexByStem = new Map(); // 仅文件名主干（不含扩展名）
-        dirEntries.forEach((entry) => {
-          indexByName.set(norm(entry), entry);
-          const stem = entry.replace(/\.[^/.]+$/, "");
-          if (!indexByStem.has(norm(stem))) {
-            indexByStem.set(norm(stem), entry);
-          }
-        });
-        const results = fileNames.map((rawName) => {
-          const fileName = norm(rawName);
-          let matched = null;
-          if (indexByName.has(fileName)) {
-            matched = indexByName.get(fileName);
-          } else if (indexByStem.has(fileName)) {
-            // 用户在 xlsx 里只写了文件名主干，自动补磁盘上的真实后缀
-            matched = indexByStem.get(fileName);
-          } else {
-            // 退一步：xlsx 里写了 stem.mp4 但磁盘是 stem.MP4 / stem.mov 之类
-            const stem = norm(String(rawName).replace(/\.[^/.]+$/, ""));
-            if (indexByStem.has(stem)) {
-              matched = indexByStem.get(stem);
-            }
-          }
-          if (matched) {
-            return {
-              fileName: rawName,
-              matchedFileName: matched,
-              resolvedPath: path.join(dirPath, matched),
-              exists: true,
-            };
-          }
-          return {
-            fileName: rawName,
-            matchedFileName: "",
-            resolvedPath: path.join(dirPath, rawName),
-            exists: false,
-          };
-        });
-        return { ok: true, results };
+        return await resolveBatchFiles(payload);
       } catch (e) {
         return { error: e && e.message ? e.message : String(e) };
       }

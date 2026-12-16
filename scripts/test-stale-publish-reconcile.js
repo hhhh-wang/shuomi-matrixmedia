@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
+const { once } = require("node:events");
 const { buildSync } = require("esbuild");
 
 const root = path.join(__dirname, "..");
@@ -39,6 +40,46 @@ function formatDate(ms) {
   const d = new Date(ms);
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+async function stopPublishChild(markerFile, { force }) {
+  const childCode = `
+    const fs = require("node:fs");
+    const { registerCliPublishShutdown } = require(${JSON.stringify(shutdownBundle)});
+    registerCliPublishShutdown((reason, sig) => {
+      fs.writeFileSync(${JSON.stringify(markerFile)}, sig + ":" + reason, "utf8");
+    });
+    process.once("message", () => process.emit("SIGTERM"));
+    process.send("READY");
+  `;
+  const child = spawn(process.execPath, ["-e", childCode], {
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+    timeout: 10000,
+    killSignal: "SIGKILL",
+  });
+  // Windows 的 child.kill("SIGTERM") 会直接终止进程。协作式用例在子进程内
+  // 触发已注册的事件监听器，POSIX 仍由父进程发送真正的 SIGTERM。
+  const windows = process.platform === "win32";
+  const signal = force && !windows ? "SIGKILL" : "SIGTERM";
+  let ready = false;
+  child.once("message", (message) => {
+    ready = message === "READY";
+    if (windows && !force) child.send("SIGTERM");
+    else child.kill(signal);
+  });
+  const [code, exitSignal] = await once(child, "close");
+  assert.ok(ready, "子进程应先注册退出钩子");
+  if (force) {
+    assert.equal(code, null);
+    assert.equal(exitSignal, signal);
+    assert.equal(fs.existsSync(markerFile), false, "强制终止时退出钩子无法执行");
+  } else {
+    assert.equal(code, 143);
+    assert.equal(exitSignal, null);
+    assert.ok(fs.existsSync(markerFile), "SIGTERM cleanup hook must execute synchronously");
+    assert.match(fs.readFileSync(markerFile, "utf8"), /^SIGTERM:.*发布已中断/);
+  }
+  return child.pid;
 }
 
 async function main() {
@@ -191,7 +232,31 @@ async function main() {
     assert.equal(regAfter.length, 1);
     assert.equal(regAfter[0].key, "alive-owner");
 
+    // 定时记录可提前多日创建。旧尝试在 15 秒内退出也不能覆盖同一历史行的新尝试。
+    const earlier = formatDate(now - 21 * 24 * 60 * 60 * 1000);
+    const scheduledFile = path.join(pushDataDir, `${earlier}.json`);
+    const scheduledRecords = [
+      { id: "scheduled-crash", taskId: 123, publishStatus: "publishing", lastPublishAt: now - 1000 },
+      { id: "immediate-retry", taskId: "new", publishStatus: "publishing", lastPublishAt: now - 1000 },
+      { id: "scheduled-skip", taskId: "closed", publishStatus: "skipped", lastPublishAt: now - 1000 },
+      { id: "native", taskId: "native", publishStatus: "native_scheduled", lastPublishAt: now - 1000 },
+    ];
+    fs.writeFileSync(scheduledFile, JSON.stringify(scheduledRecords));
+    const deadEntries = scheduledRecords.map(({ id, taskId }) => ({
+      recordId: id, recordDate: earlier, pid: deadPid,
+      taskId: id === "immediate-retry" ? "old" : String(taskId),
+      startedAt: id === "immediate-retry" ? now - 2000 : now - 60000,
+    }));
+    const options = { deadEntries, pushDataDir, nowMs: now };
+    assert.equal(reconcile.reconcileDeadEntriesToPushData(options).reconciled, 1);
+    assert.equal(reconcile.reconcileDeadEntriesToPushData(options).reconciled, 0);
+    const restored = JSON.parse(fs.readFileSync(scheduledFile, "utf8"));
+    assert.equal(restored[0].publishStatus, "failed");
+    assert.equal(restored[0].publishFailCount, 1);
+    assert.deepEqual(restored.slice(1), scheduledRecords.slice(1));
+
     // 2) publishWindowRegistry listActivePublishWindows reconciles dead PID before pruning
+    const forcedPid = await stopPublishChild(path.join(tmp, "forced-marker.txt"), { force: true });
     fs.writeFileSync(
       path.join(pushDataDir, `${today}.json`),
       JSON.stringify([
@@ -209,7 +274,7 @@ async function main() {
       JSON.stringify([
         {
           key: "dead-gui",
-          pid: deadPid,
+          pid: forcedPid,
           recordId: "rec-gui-poll",
           recordDate: today,
           startedAt: now - 10000,
@@ -222,6 +287,36 @@ async function main() {
       fs.readFileSync(path.join(pushDataDir, `${today}.json`), "utf8")
     );
     assert.equal(afterPoll[0].publishStatus, "failed");
+    assert.equal(afterPoll[0].publishFailCount, 1);
+    assert.ok(afterPoll[0].lastPublishMessage.includes(`PID ${forcedPid}`));
+    const secondPoll = reconcile.reconcileStalePushData({ userDataDir, pushDataDir });
+    assert.equal(secondPoll.prunedRegistry, 0, "首次巡检已清理强制终止的 PID");
+    assert.equal(secondPoll.deadReconciled, 0, "再次巡检不应重复计入失败");
+
+    // 强杀发生在开窗前时，任务尚未登记窗口。存活的长队列与新尝试仍须保留。
+    const pidFile = path.join(pushDataDir, `${today}.json`);
+    const claimed = [
+      { id: "queue", taskId: "a", publishStatus: "publishing", publishRunPid: forcedPid, lastPublishAt: now },
+      { id: "draft", taskId: "b", publishStatus: "drafting", publishRunPid: forcedPid, lastPublishAt: now },
+      { id: "live", taskId: "c", publishStatus: "publishing", publishRunPid: process.pid, lastPublishAt: now - 86400000 },
+      { id: "done", taskId: "d", publishStatus: "success", publishRunPid: forcedPid, lastPublishAt: now },
+    ];
+    fs.writeFileSync(pidFile, JSON.stringify(claimed));
+    fs.writeFileSync(path.join(userDataDir, "active-publish-windows.json"), JSON.stringify([
+      { key: "prior", pid: forcedPid, recordDate: today, recordId: "live", startedAt: now },
+    ]));
+    const pidOptions = { userDataDir, pushDataDir, nowMs: now };
+    const recovery = reconcile.reconcileStalePushData(pidOptions);
+    assert.equal(recovery.deadReconciled, 2);
+    assert.equal(recovery.orphanReconciled, 0);
+    assert.equal(reconcile.reconcileStalePushData(pidOptions).deadReconciled, 0);
+    const afterRecovery = JSON.parse(fs.readFileSync(pidFile, "utf8"));
+    assert.deepEqual(afterRecovery.slice(2), claimed.slice(2));
+    for (const record of afterRecovery.slice(0, 2)) {
+      assert.equal(record.publishStatus, "failed");
+      assert.equal(record.publishFailCount, 1);
+      assert.equal(record.publishRunPid, null);
+    }
 
     // 3) registerPublishWindow persists recordDate and cleanupCurrentProcessRegistry removes PID
     const unregister = registerPublishWindow(
@@ -243,31 +338,7 @@ async function main() {
     unregister();
 
     // 4) Subprocess SIGTERM triggers cooperative CLI publish shutdown guard synchronously
-    const markerFile = path.join(tmp, "sigterm-marker.txt");
-    const childCode = `
-      const fs = require("fs");
-      const { registerCliPublishShutdown } = require(${JSON.stringify(shutdownBundle)});
-      registerCliPublishShutdown((reason, sig) => {
-        fs.writeFileSync(${JSON.stringify(markerFile)}, sig + ":" + reason, "utf8");
-      });
-      console.log("READY");
-      setInterval(() => {}, 1000);
-    `;
-    const exitCode = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, ["-e", childCode], {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      child.stdout.on("data", (chunk) => {
-        if (String(chunk).includes("READY")) {
-          child.kill("SIGTERM");
-        }
-      });
-      child.on("error", reject);
-      child.on("close", (code) => resolve(code));
-    });
-    assert.equal(exitCode, 143);
-    assert.ok(fs.existsSync(markerFile), "SIGTERM cleanup hook must execute synchronously");
-    assert.match(fs.readFileSync(markerFile, "utf8"), /^SIGTERM:/);
+    await stopPublishChild(path.join(tmp, "sigterm-marker.txt"), { force: false });
 
     console.log("test-stale-publish-reconcile: 全部断言通过");
   } finally {

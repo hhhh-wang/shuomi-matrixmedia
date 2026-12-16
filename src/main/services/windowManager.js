@@ -50,8 +50,6 @@ function createMainWindow(fn) {
   // IPC 注册延迟到窗口创建时：模块顶层调用会触发 electronApp.getPath("userData")，
   // 此时 app.name 尚未被改为 matrix-video，userData 被缓存到 Electron/ 目录，
   // 导致 session.fromPartition 读不到真实 cookie，CLI 登录态检测全部失效。
-  setIpc.Mainfunc(IsUseSysTitle);
-
   const menuconfig = Array.isArray(baseMenu) ? [...baseMenu] : [];
   /**
    * Initial window options
@@ -77,6 +75,7 @@ function createMainWindow(fn) {
       devTools: true,
     },
   });
+  setIpc.Mainfunc(IsUseSysTitle, mainWindow);
   fn(mainWindow);
   // 活动中心：绑定主窗口为事件推送目标，并注册 recent 拉取通道（幂等）
   setActivityTargetWindow(mainWindow);

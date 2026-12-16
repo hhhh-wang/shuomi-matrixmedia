@@ -24,7 +24,17 @@
         @click="activeTab = 'ai'"
         >🤖 AI 设置</el-button
       >
+      <el-button
+        class="canvas-tab"
+        icon="el-icon-connection"
+        :aria-pressed="activeTab === 'canvas'"
+        :type="activeTab === 'canvas' ? 'primary' : 'info'"
+        @click="activeTab = 'canvas'"
+        >硕米TV 连接</el-button
+      >
     </div>
+
+    <canvas-settings v-if="activeTab === 'canvas'" />
 
     <!-- Tab: AI 设置（API Key 管理，供发布页 AI 生成标题/正文/标签使用） -->
     <div v-if="activeTab === 'ai'">
@@ -350,10 +360,11 @@ import packageInfo from "../../../../package.json";
 import { ipcRenderer } from "electron";
 import { VIDEO_PUBLISH_PLATFORM_DOCS } from "../../../shared/publishPlatforms.js";
 import AiSettingsCard from "@/components/ai/AiSettingsCard.vue";
+import CanvasSettings from "@/components/canvas/CanvasSettings.vue";
 
 export default {
   name: "ProjectDetail",
-  components: { AiSettingsCard },
+  components: { AiSettingsCard, CanvasSettings },
   data() {
     const videoPlatforms = VIDEO_PUBLISH_PLATFORM_DOCS.map((item) => ({
       code: item.code,
@@ -364,9 +375,6 @@ export default {
     return {
       appVersion: packageInfo.version,
       httpPort: 30088,
-      activeTab: ["docs", "dev", "ai"].includes(this.$route && this.$route.query.tab)
-        ? this.$route.query.tab
-        : "docs",
       telemetryEnabled: false,
       telemetryEnforced: false,
       telemetryBusy: false,
@@ -837,10 +845,17 @@ export default async function (page, data, window, event) {
 }`,
     };
   },
-  watch: {
-    // 发布页「AI 生成 → 去配置」会带 ?tab=ai 跳过来；已在项目详情页时组件不会重建，需监听切换
-    "$route.query.tab"(v) {
-      if (["docs", "dev", "ai"].includes(v)) this.activeTab = v;
+  computed: {
+    // 与发布管理的设置链接共用同一个地址，切换标签后仍可在当前页跳转回来。
+    activeTab: {
+      get() {
+        const tab = this.$route.query.tab;
+        return ["dev", "ai", "canvas"].includes(tab) ? tab : "docs";
+      },
+      set(tab) {
+        if (this.activeTab === tab) return;
+        this.$router.replace({ path: this.$route.path, query: { ...this.$route.query, tab } });
+      },
     },
   },
   mounted() {
@@ -947,7 +962,12 @@ code {
 .tab-toggle {
   margin-bottom: 16px;
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+
+  .el-button + .el-button {
+    margin-left: 0;
+  }
 }
 
 .dev-section {

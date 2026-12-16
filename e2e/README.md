@@ -2,7 +2,7 @@
 
 **定位：发布主链路的回归门槛。** 后续凡是改动发布相关代码（`upLoad/`、
 `publishOutcome.js`、`publishVideo.js`、CLI publish 段）的开发（含 AI 辅助开发），
-单测之外必须重打包安装后跑本 e2e，确认「CLI 回报」与「创作者后台真实草稿」一致；
+单测之外必须跑本 e2e，确认「CLI 回报」与「创作者后台真实草稿」一致；默认使用本地开发模式，发版前再对安装版复验。
 开发流程要求见 `AGENTS.md` 的「测试 / 验证流程」第 6 条。
 
 对人的使用：直接 `node e2e/run.js` 交互运行，每平台发布后会在终端提示人工到后台
@@ -19,7 +19,7 @@
    免 electron-builder 打包。源码有更新或产物缺失时 e2e 会自动跑 `yarn build:dir`
    （`--skip-build` 跳过，`--rebuild` 强制）。若 `yarn dev` 正在运行会自动跳过构建
    并复用当前 dist（两者会争用 dist 与 5858 调试端口，跑 e2e 前建议先停掉 dev）；
-2. 目标平台账号已登录（`cli accounts` 可查），账号分组用 `--phone` 透传；
+2. 运行前用 `cli accounts --json` 确认目标平台存在已登录账号（`loggedIn=true`），账号分组用 `--phone` 透传；账号缺失时不要直接运行 e2e 作登录预检；
 3. 生成测试视频需要 ffmpeg（或用 `--video` 指定已有 mp4，建议 <10MB 竖屏）；
 4. **运行产物必须包含 #42 修复**（回执带 `draftVerified` 字段）。旧产物仍可跑，
    但结果会标记为 `LEGACY_SUCCESS`（回报成功但无法自动确认）；
@@ -53,7 +53,7 @@ node e2e/run.js --phone 123456 --video /path/to/test.mp4
 
 ## 流程（每平台）
 
-1. 预检 `cli accounts --json`：该平台未登录则跳过（`--force` 强行执行）；
+1. 预检 `cli accounts --json`：目标平台账号必须已登录再继续；账号存在但未登录时流程会报告跳过，`--force` 会强行执行，账号缺失不能视为安全跳过；
 2. `cli publish --draft` 真实上传并点存草稿（窗口默认隐藏）；
 3. 解析 CLI 回执 JSON + `[publish]` 诊断行 + 新增失败截图 + pushData 记录；
 4. 交互模式下询问人工核对：后台草稿箱里是否真的有这条草稿（y/n/s）；
@@ -63,10 +63,10 @@ node e2e/run.js --phone 123456 --video /path/to/test.mp4
 
 | 结果 | 含义 | 处理 |
 |---|---|---|
-| `PASS_VERIFIED` | App 校验到"保存成功"提示/跳转，`draftVerified=true` | 通过 |
+| `PASS_VERIFIED` | App 校验到保存信号，`draftVerified=true`，且同 ID pushData 状态为 `draft`（若本次运行读到该记录） | 通过 |
 | `PASS_HUMAN` | App 无校验字段但人工确认后台有草稿 | 通过 |
 | `LEGACY_SUCCESS` | App 回报成功但版本不含草稿校验逻辑 | 重新打包安装 App 后重跑 |
-| `NEEDS_ATTENTION` | App 无法确认（退出码 4）或「App 说成功但后台没草稿」 | **取 evidence 校准信号文案** |
+| `NEEDS_ATTENTION` | App 无法确认（退出码 4）、回执明确标记 `draftUnverified`，或同 ID pushData 与回执状态冲突 | **核对历史与平台状态，再按诊断行判断** |
 | `FAIL` / `TIMEOUT` / `ERROR` | 发布失败 / 超时 / 执行异常 | 看 stderr 与失败截图 |
 
 退出码：全部通过 = 0；存在需跟进项 = 1；用法/环境错误 = 2。
@@ -80,8 +80,8 @@ node e2e/run.js --phone 123456 --video /path/to/test.mp4
 2. 对照失败截图（`~/Documents/MatrixMedia/fail-screenshots/`）确认页面真实状态；
 3. 在 `publishOutcome.js` 的 `DRAFT_SUCCESS_PATTERNS` / `DRAFT_FAILURE_PATTERNS` /
    `DRAFT_VALIDATION_PATTERNS` 中补充该平台文案；
-4. `yarn test:publish-abnormal` 补对应用例；
-5. 重新打包安装 App，重跑 e2e 确认。
+4. `node scripts/run-tests.js publish-abnormal` 补对应用例；
+5. 默认重建本地开发产物并重跑 e2e；发版前再用 `--app-mode installed --app <安装版exe路径>` 复验。
 
 ## 产物
 

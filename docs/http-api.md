@@ -352,6 +352,7 @@ curl -X POST http://127.0.0.1:30088/publish \
 - 平台支持短码（`dy` `sph` `blbl` `bjh` `tt` `ks` `xhs`）或中文名
 - 与 `/changeData` 相同守卫：需 `X-Matrix-Token` 头或 localhost/file Origin
 - `POST /stats/sync` 复用 GUI 登录态采集，返回 `overview`（fans/plays/likes/comments/shares/favorites）与 `workCount`
+- `phone` 优先传完整账号字段，如 `甲组-主号`。分组内该平台只有一个账号时可传分组名。仅凭分组名无法确定账号时，查询仍可读取旧分组快照，同步返回 HTTP `400`。
 
 示例：
 

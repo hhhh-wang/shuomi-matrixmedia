@@ -1,5 +1,15 @@
 "use strict";
 
+/** 一次发布只按最终状态计数。跳过、草稿未核验和平台已排期不增加成功或失败数。 */
+export function publishCountsAfter(record, recordStatus) {
+  const count = (value) => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
+  return {
+    publishSuccessCount: count(record.publishSuccessCount) + Number(["success", "draft"].includes(recordStatus)),
+    publishFailCount: count(record.publishFailCount) + Number(["failed", "login_required"].includes(recordStatus)),
+    publishAbnormalCount: count(record.publishAbnormalCount) + Number(recordStatus === "abnormal"),
+  };
+}
+
 /** 将平台自动化回执统一为 CLI / HTTP / MCP 可消费的结果。 */
 export function resolvePublishCompletion(payload) {
   const ok = Boolean(payload && payload.status === true);

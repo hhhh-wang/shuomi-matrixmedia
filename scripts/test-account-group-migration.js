@@ -83,8 +83,16 @@ fs.writeFileSync(
 );
 
 /* ── 1. 迁移 ── */
-const res = migration.ensureAccountRecordsMigrated();
-assert.strictEqual(res.changed, 4, "应给 4 条老记录补齐新字段");
+const originalLog = console.log;
+const output = [];
+try {
+  console.log = (...args) => output.push(args);
+  const res = migration.ensureAccountRecordsMigrated();
+  assert.strictEqual(res.changed, 4, "应给 4 条老记录补齐新字段");
+  assert.deepStrictEqual(output, [], "迁移提示会干扰首次 CLI / MCP 查询的 JSON 结果");
+} finally {
+  console.log = originalLog;
+}
 // 幂等
 assert.strictEqual(migration.ensureAccountRecordsMigrated().changed, 0);
 

@@ -47,6 +47,11 @@ import {
   triggerCliPublishShutdown,
 } from "./services/cliShutdownGuard";
 import { destroyAccountLoginWindows } from "./services/accountLoginWindowManager";
+import {
+  createMainWindowRecovery,
+  registerMainWindowRecoveryEvents,
+} from "./services/mainWindowRecovery";
+import { shutdownCanvasIntegration } from "./services/canvasIpc.js";
 import { closeAllSocksBridges } from "./services/socksBridge";
 import { ensureAccountRecordsMigrated } from "./services/accountMigration";
 import { initializeElectronRuntime } from "./services/electronStartup";
@@ -54,6 +59,7 @@ import { reportUsageTelemetry } from "./services/usageTelemetry";
 import { checkForUpdate, downloadLatestUpdate } from "./services/updateChecker";
 
 const cliMode = isCliMode(process.argv);
+const mainWindowRecovery = createMainWindowRecovery();
 
 // 确保 dev / cli / 打包后 userData 路径一致（都用 matrix-video）
 // 否则 persist: partition 的 cookie 会存在不同目录，登录状态不共享
@@ -70,6 +76,8 @@ if (!cliMode) {
   const gotTheLock = app.requestSingleInstanceLock();
   if (!gotTheLock) {
     app.quit();
+  } else {
+    registerMainWindowRecoveryEvents(app, mainWindowRecovery);
   }
 }
 
@@ -87,6 +95,7 @@ app.on("window-all-closed", () => {
 let tray;
 let mainWin = null;
 let allowQuit = false;
+let cleaningUp = false;
 
 function notifyQuitWarning() {
   const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
@@ -95,7 +104,14 @@ function notifyQuitWarning() {
   }
 }
 
-function performQuit() {
+async function performQuit() {
+  if (cleaningUp) return;
+  cleaningUp = true;
+  try {
+    await shutdownCanvasIntegration();
+  } catch (_) {
+    console.warn("硕米TV会话写入未完成，请在下次启动时检查连接。");
+  }
   if (hasActivePublishTasks()) {
     cancelPuppeteerTasks("应用退出，已中断发布");
   }
@@ -189,12 +205,13 @@ async function checkUpdateFromTray(win) {
 if (!cliMode) {
   app.on("before-quit", (event) => {
     if (allowQuit) return;
+    event.preventDefault();
+    if (cleaningUp) return;
     // ponytail: 本地开发热重启会被 kill，跳过退出二次确认，避免卡死
     if (process.env.NODE_ENV === "development") {
-      allowQuit = true;
+      performQuit();
       return;
     }
-    event.preventDefault();
     setImmediate(() => {
       requestQuit();
     });
@@ -230,16 +247,21 @@ process.on("uncaughtException", (err) => {
 
 async function startApplication() {
   try {
-    await initializeElectronRuntime({ app, pie });
+    // CLI 的 stdout 只写命令结果，启动和首次迁移信息走 stderr。
+    const logger = cliMode ? { log: console.error } : console;
+    await initializeElectronRuntime({ app, pie, logger });
     // 账号记录「分组新模型」一次性迁移（幂等，失败自动回退历史规则）
-    ensureAccountRecordsMigrated();
+    const { changed } = ensureAccountRecordsMigrated();
+    if (changed > 0) {
+      logger.log(`[account-migration] 已为 ${changed} 条账号记录补齐分组新字段`);
+    }
     // 匿名使用统计（best-effort，不阻塞启动）
     reportUsageTelemetry(app, cliMode ? "cli" : "gui").catch(() => {});
     if (cliMode) {
-      console.log("[startup] CLI 参数已识别，开始执行命令");
+      logger.log("[startup] CLI 参数已识别，开始执行命令");
       const code = await runCliMain(process.argv);
       const exitCode = typeof code === "number" ? code : 0;
-      console.log(`[startup] CLI 执行结束，退出码=${exitCode}`);
+      logger.log(`[startup] CLI 执行结束，退出码=${exitCode}`);
       app.exit(exitCode);
       return;
     }
@@ -266,6 +288,14 @@ function onAppReady() {
   });
   initWindow((win) => {
     mainWin = win;
+    mainWindowRecovery.setMainWindow(win);
+    win.once("show", () => {
+      mainWindowRecovery.markMainWindowShown(win);
+    });
+    win.once("closed", () => {
+      if (mainWin === win) mainWin = null;
+      mainWindowRecovery.clearMainWindow(win);
+    });
 
     // 拦截窗口关闭：未确认退出时隐藏窗口而非销毁，避免 "Object has been destroyed"
     win.on("close", (event) => {

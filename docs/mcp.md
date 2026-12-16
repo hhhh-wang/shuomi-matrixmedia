@@ -206,7 +206,7 @@ MCP Server 按以下顺序寻找 MatrixMedia：环境变量 `MATRIXMEDIA_BIN`（
 | `get_work_stats` | 按完整标题查视频发布数据（含发布时间、互动数据）：`{phone, platform, title}` |
 
 - `platform` 取值：`dy` `sph` `blbl` `bjh` `tt` `ks` `xhs`
-- `phone` 为分组名（GUI「媒体平台管理」中的分组）
+- `phone` 传完整账号字段，如 `甲组-主号`。分组内该平台只有一个账号时，也可传分组名。
 - 数据来自本地快照；没有数据时先调 `sync_account_stats`
 
 ## 评论互动工具（Comment Tools）

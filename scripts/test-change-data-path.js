@@ -213,7 +213,15 @@ const run = () => {
   fs.mkdirSync(symDir, { recursive: true });
   const outsideFile = path.join(outsideDir, "2026-01-01.json");
   fs.writeFileSync(outsideFile, JSON.stringify([{ id: "outside", name: "外部数据" }]));
-  fs.symlinkSync(outsideFile, path.join(symDir, "2026-01-01.json"));
+  let symlinkCreated = false;
+  try {
+    fs.symlinkSync(outsideFile, path.join(symDir, "2026-01-01.json"));
+    symlinkCreated = true;
+  } catch (error) {
+    // Windows 未启用开发者模式/符号链接权限时，继续跑不依赖链接的日期文件断言。
+    if (process.platform !== "win32" || !["EPERM", "EACCES"].includes(error.code)) throw error;
+    console.log("[跳过] 当前 Windows 环境无文件符号链接权限，跳过目录外链接断言");
+  }
   fs.writeFileSync(path.join(symDir, "not-a-date.json"), JSON.stringify([{ id: "junk" }]));
 
   const symRead = changeData({ fileName: "sym", type: "get", item: { pageSize: 10 } });
@@ -221,12 +229,14 @@ const run = () => {
   assert.deepStrictEqual(symRead.data, {}, "get 跟随了目录外软链或读了非日期文件");
   assert.strictEqual(symRead.totalDays, 0);
 
-  const symDy = changeData({
-    fileName: "sym",
-    type: "getDyData",
-    item: { textOtherName: "外部数据" },
-  });
-  assert.strictEqual(symDy.success, false, "getDyData 读到了目录外软链内容");
+  if (symlinkCreated) {
+    const symDy = changeData({
+      fileName: "sym",
+      type: "getDyData",
+      item: { textOtherName: "外部数据" },
+    });
+    assert.strictEqual(symDy.success, false, "getDyData 读到了目录外软链内容");
+  }
 
   cleanup();
   console.log("test-change-data-path: 全部断言通过");

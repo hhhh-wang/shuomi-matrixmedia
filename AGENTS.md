@@ -8,7 +8,18 @@
 
 MatrixMedia（matrix-video）是一个基于 Electron 的**自媒体矩阵发布工具**：在 Windows / macOS / CLI 三态下，一键将视频或图文发布到抖音、快手、百家号、哔哩哔哩、头条、视频号、小红书、番茄等平台。
 
-## 想找活干？
+## 接手桌面客户端重构
+
+从[客户端重构导航](./docs/README.md)进入。用户指定的范围决定本轮工作。规划任务交付设计、待办和验收条件，实施任务再按验证结果更新完成状态。
+
+1. **定位任务。** 读[当前交接](./docs/重构交接.md)和[重构计划](./docs/客户端重构计划.md)中相关项，检查 `git status --short`。以本地代码核对上次的记录，保护工作区已有修改。
+2. **跟一遍用户操作。** 从[客户端工作流](./docs/客户端工作流.md)定位窗口、Vue 表单、主进程服务和本地记录。说明动作在哪里生效，取消、重复点击、切换账号或退出后会发生什么。
+3. **按可验收的操作推进。** 由渲染层负责交互，主进程管理窗口、网络请求、文件和任务，跨入口规则优先复用 `src/shared/`。桌面交互要在实际窗口检查键盘焦点、缩放、窄窗口、拖放与托盘恢复，按改动选择适用项。
+4. **记录结果。** 把操作、样本、命令、实际结果和待复核项写到交接。阶段验收后勾总待办。遇到未验证的假设，写下下一步能区分结果的操作。报告中使用脱敏样本和仓库相对路径。
+
+**硕米TV 素材接入**按[实施清单](./docs/硕米TV画布素材接入实施清单.md)逐项更新。首期由桌面端连接素材来源并预填现有表单，用户选定目标账号并确认后才进入发布流程。新建、导入、历史重发分别验收。涉及发布参数、回执或主链路时，执行下方相应验证要求。
+
+## 向上游贡献
 
 本仓库长期开放贡献任务，见置顶 Issue：[#35 全民找茬 · 扫描代码库，发现问题，提交 PR](https://github.com/hanliang97/MatrixMedia/issues/35)。
 
@@ -30,16 +41,16 @@ MatrixMedia（matrix-video）是一个基于 Electron 的**自媒体矩阵发布
 | Electron 安全（webPreferences / IPC 校验 / openExternal） | `src/main/index.js`、`preload.js`、`src/main/services/ipcMain.js` |
 | 登录态检测与误判 | `src/main/services/cliLogin/`、`src/main/services/accountLoginWindowManager.js` |
 | CLI 参数与错误处理 | `src/main/cli/`（`parse*.js` 参数解析、`run*Cli.js` 执行） |
-| 测试补充 | `scripts/test-*.js`（50+ 个可独立运行的脚本，参照现有写法新增） |
+| 测试补充 | `scripts/test-*.js`，在 `scripts/tests.json` 登记短名和文件 |
 
 ## 关键入口（不要找错）
 
 | 类型     | 位置                                   | 说明                                                |
 | -------- | -------------------------------------- | --------------------------------------------------- |
 | 主进程   | `src/main/index.js`                    | Electron 主进程入口                                 |
-| CLI 入口 | `src/main/cli/index.js`                | **argv 含子串 `cli` 即进入无 GUI 模式**             |
-| CLI 参数解析 | `src/main/cli/parse*.js`           | 6 个子命令各一个：`login` / `publish` / `publish-article` / `accounts` / `history` / `stats` |
-| CLI 执行层 | 分散在三处                            | `accounts`/`history`/`stats` → `src/main/cli/run*Cli.js`；`login` → `src/main/services/cliLogin/`；`publish*` → `src/main/services/publishVideo.js` |
+| CLI 入口 | `src/main/cli/detectArgv.js`、`src/main/cli/index.js` | `argv` 中含独立参数 `cli` 时执行 `runCliMain` |
+| CLI 参数解析 | `src/main/cli/parse*.js` | 登录、视频、文章、账号、历史、统计和评论等命令，具体分派见 `runCliMain` |
+| CLI 执行层 | `src/main/cli/`、`src/main/services/` | 查询见 `run*Cli.js`，登录见 `cliLogin/`，单视频见 `publishVideo.js`，文章由 CLI 组装后交给 `runPuppeteerTask` |
 | 渲染进程 | `src/renderer/`                        | Vue 界面（GUI 模式）                                |
 | MCP      | `mcp/`                                 | 独立的 Model Context Protocol Server 子包           |
 | 文档     | `docs/cli.md` `docs/http-api.md` `docs/mcp.md` | 外部集成时**必读**                          |
@@ -49,7 +60,7 @@ MatrixMedia（matrix-video）是一个基于 Electron 的**自媒体矩阵发布
 外部 AI 工具调用本仓库能力时，**不要** fork 进程内 API，统一走以下三种契约之一：
 
 1. **CLI（推荐）**：`matrixmedia cli <subcommand> [args]`
-   - 退出码：`0` 成功 / `1` 异常 / `2` 参数错误 / `3` 业务失败
+   - 发布退出码见 [CLI 说明](./docs/cli.md#退出码)。`0` 成功，`1` 异常，`2` 参数错误，`3` 任务失败，`4` 需人工核对，`5` 需重新登录，`6` 用户关闭发布窗口并跳过。草稿另看回执，`draft_unverified` 可能返回 `0`。
    - 机器可读：`cli accounts --json`、`cli history --json` 产出稳定 JSON
    - 每个子命令支持 `--help`
 2. **HTTP API**：GUI 启动后 `POST http://127.0.0.1:30088/publish`，详见 `docs/http-api.md`
@@ -80,21 +91,13 @@ yarn build:linux        # Linux x64 + arm64
 
 ### 测试
 
-没有统一的 `yarn test`，也没有 lint / typecheck 脚本。测试是 50+ 个**可用 node 直跑**的独立脚本（`scripts/test-*.js`），其中 31 个在 `package.json` 里注册了 `yarn test:*` 快捷方式。
+`yarn test` 调用[测试运行器](./scripts/run-tests.js)。注册和查找用例以 [scripts/tests.json](./scripts/tests.json) 为准。
 
 ```bash
-# 发现全部测试（改代码前先找相关的）
-ls scripts/test-*.js
-grep -o '"test:[^"]*"' package.json
-
-# 常用示例
-yarn test:cli-login
-yarn test:publish-article-args
-yarn test:puppeteer-cancel
-yarn test:account-login-window-manager
-
-# 未注册进 package.json 的脚本直接跑
-node scripts/test-<name>.js
+# 查看短名，按需运行一组或全部用例
+node scripts/run-tests.js --list
+node scripts/run-tests.js route-module-key theme-tokens activity-center
+node scripts/run-tests.js
 ```
 
 ## 代码风格 / 约定
@@ -107,7 +110,7 @@ node scripts/test-<name>.js
 
 ## Agent 修改代码时的「坑」
 
-1. **GUI 与 CLI 共享 session partition**（`persist:<账号名"-"前缀><平台>`），改登录相关代码时不要破坏这个约定，否则 CLI 与 GUI 会互踢。所有拼装必须走 `src/shared/accountPartition.js` 的 `buildAccountPartition`；对来源不明的 partition 做「归一」时用同文件的 `canonicalAccountPartition`（保留平台后缀），**禁止**再手写 `split("-")[0]`（历史 bug：连平台后缀一起截掉，登录 A 分区、发布读 B 分区）。
+1. **GUI 与 CLI 共享发布账号的会话分区**。账号记录用 `src/shared/accountIdentity.js` 中的 `buildAccountPartitionOf`，优先按 `accountKey` 识别并兼容只有 `phone` 的旧记录。分组只负责组织账号。底层拼装和归一使用 `src/shared/accountPartition.js` 的 `buildAccountPartition` 与 `canonicalAccountPartition`，保留平台后缀。接入硕米TV 素材时另建独立会话。
 2. **视频号 `--force` 登录清 Cookie 前会把会话快照写到 `<userData>/sph-login-backup/`**；登录成功 / 正常恢复后删除，进程被强杀时由下次 sph 登录（`sphCliLogin`）或账号查询（`runAccountsCli`，仅分区完全无 sessionid 时）自动恢复。改这段逻辑时必须保持「先备份落盘、再清除」的顺序，备份写失败时不得清除 Cookie。
 3. **Puppeteer 注入的 JS 会被打包压缩**，避免在生产代码里依赖闭包变量名；参考 `fix(bjh)` 提交记录里的「三连击 + Ctrl/Cmd+A + Backspace」模式。
 4. **argv 判断逻辑**在 `src/main/cli/detectArgv.js`，新增 CLI 子命令要同步新增 `parse<Xxx>Args.js` 并更新 `docs/cli.md`。
@@ -116,11 +119,11 @@ node scripts/test-<name>.js
 
 ## 测试 / 验证流程
 
-1. 改 CLI 行为 → 跑对应 `yarn test:cli-*` 或 `yarn test:publish-*`
-2. 改登录窗口 → 跑 `yarn test:account-login-window-manager`
-3. 改打包逻辑 → 跑 `yarn test:pick-release-installer`
-4. 跨子命令改动 → 至少手动 `node . cli <subcommand> --help` 验证参数解析没坏
-5. 改某平台发布逻辑（`upLoad/<pt>.js`）→ 跑对应 `yarn test:<pt>-*`（如有），并在 PR 中说明无法自动验证的部分
+1. 改 CLI 行为，按命令选择用例，如 `node scripts/run-tests.js cli-login publish-article-args history-args`。
+2. 改登录窗口，运行 `node scripts/run-tests.js account-login-window-manager window-navigation-guard`。
+3. 改打包逻辑，运行 `node scripts/run-tests.js pick-release-installer` 并检查目标系统产物。
+4. 跨子命令改动，用已构建的应用执行 `matrixmedia cli <subcommand> --help` 核对参数解析。开发版可用 `yarn electron . cli <subcommand> --help`。
+5. 改某平台发布逻辑时，从 `node scripts/run-tests.js --list` 中选择对应平台用例，在 PR 中说明自动化未覆盖的部分。
 6. **改发布主链路（`upLoad/`、`publishOutcome.js`、`publishVideo.js`、`cli/index.js` 的 publish 段）→ 单测通过后必须跑发布 e2e**：`node e2e/run.js -p <受影响平台> --yes`（详见 `e2e/README.md`）。e2e 默认**本地开发模式**：产物缺失/源码更新时自动 `yarn build:dir` 后以 `electron . cli …` 执行，免 electron-builder 打包；正式发版前用 `node e2e/run.js --app-mode installed` 对打包产物复验一次。结果非 0 或出现 `NEEDS_ATTENTION` / `LEGACY_SUCCESS` 时，按 `e2e/artifacts/<runId>/report.md` 的诊断行与截图修正后重跑。发布回执字段 / 退出码语义变化时必须同步更新 `e2e/` 的分类逻辑并在 PR 中说明。人交互验证用 `node e2e/run.js`（不加 `--yes`），会在每平台后提示人工到后台核对草稿是否真实存在
 
 ## 安全 / 合规

@@ -210,7 +210,6 @@ import ptConfig from "@/utils/configUrl";
 import dataRequest from "@/utils/dataRequest";
 import openLoginWindow from "@/utils/openLoginWindow";
 import { usePermissionStore } from "@/store/permission";
-import { useAppStore } from "@/store/app";
 import {
   normalizeAccountProxy,
   getAccountProxyDisplay,
@@ -268,17 +267,15 @@ export default {
 
   mounted() {
     this.syncRouteMeta(this.$route);
+    const path = this.$route.path;
     this._autoOpenTimer = setTimeout(() => {
-      this.openLoginWindow();
+      if (this.$route.path === path && this.$route.meta.id === this.urldata.id) {
+        this.openLoginWindow();
+      }
     }, 300);
   },
-  beforeRouteUpdate(to, _from, next) {
-    if (this._autoOpenTimer) clearTimeout(this._autoOpenTimer);
-    this.syncRouteMeta(to);
-    this._autoOpenTimer = setTimeout(() => {
-      this.openLoginWindow();
-    }, 300);
-    next();
+  deactivated() {
+    clearTimeout(this._autoOpenTimer);
   },
   beforeDestroy() {
     if (this._autoOpenTimer) clearTimeout(this._autoOpenTimer);
@@ -316,7 +313,14 @@ export default {
       }).catch(() => {});
     },
     async savePublishSettings() {
-      if (!this.urldata.id || !this.urldata.date) {
+      if (this.savingPublishSettings) return;
+      // 保存期间可能切换工作区。保留提交时的记录和表单值，避免回写新页面。
+      const account = this.urldata;
+      const settings = normalizeAccountPublishSettings({
+        defaultPublishToDraft: this.defaultPublishToDraft,
+        useRealBrowser: this.useRealBrowser,
+      });
+      if (!account.id || !account.date) {
         this.$message.error("账号记录缺少 id/date，无法保存发布设置");
         return;
       }
@@ -331,34 +335,21 @@ export default {
         if (this.chromePath) {
           await ipcRenderer.invoke("chrome:setPath", this.chromePath);
         }
-        const settings = normalizeAccountPublishSettings({
-          defaultPublishToDraft: this.defaultPublishToDraft,
-          useRealBrowser: this.useRealBrowser,
-        });
         const res = await dataRequest({
           type: "update",
           fileName: "account",
           item: {
-            id: this.urldata.id,
-            date: this.urldata.date,
-            defaultPublishToDraft: settings.defaultPublishToDraft,
-            useRealBrowser: settings.useRealBrowser,
+            id: account.id,
+            date: account.date,
+            ...settings,
           },
         });
         if (!res || res.success === false) {
           this.$message.error((res && res.message) || "保存发布设置失败");
           return;
         }
-        this.defaultPublishToDraft = settings.defaultPublishToDraft;
-        this.useRealBrowser = settings.useRealBrowser;
-        this.urldata = {
-          ...this.urldata,
-          defaultPublishToDraft: settings.defaultPublishToDraft,
-          useRealBrowser: settings.useRealBrowser,
-        };
-        this.$route.meta.defaultPublishToDraft = settings.defaultPublishToDraft;
-        this.$route.meta.useRealBrowser = settings.useRealBrowser;
-        this.syncAccountTreePublishSettings(settings.defaultPublishToDraft, settings.useRealBrowser);
+        Object.assign(account, settings);
+        this.syncAccountTreePublishSettings(account, settings);
         this.$message.success("发布设置已保存");
       } catch (e) {
         this.$message.error(
@@ -368,16 +359,15 @@ export default {
         this.savingPublishSettings = false;
       }
     },
-    syncAccountTreePublishSettings(defaultPublishToDraft, useRealBrowser) {
+    syncAccountTreePublishSettings(account, settings) {
       try {
         const raw = localStorage.getItem("accountTree");
         const tree = raw ? JSON.parse(raw) : {};
         const nextTree = updateAccountTreePublishSettings(tree, {
-          phone: this.urldata.phone,
-          accountKey: recordAccountKeyOf(this.urldata || {}),
-          pt: this.title,
-          defaultPublishToDraft,
-          useRealBrowser,
+          phone: account.phone,
+          accountKey: recordAccountKeyOf(account),
+          pt: account.pt,
+          ...settings,
         });
         localStorage.setItem("accountTree", JSON.stringify(nextTree));
       } catch (e) {
@@ -447,6 +437,8 @@ export default {
       }
     },
     async saveProxyConfig() {
+      if (this.savingProxy) return;
+      const account = this.urldata;
       const normalized = normalizeAccountProxy({
         proxies: this.proxyList,
       });
@@ -454,7 +446,7 @@ export default {
         this.$message.warning(normalized.error || "代理配置无效");
         return;
       }
-      if (!this.urldata.id || !this.urldata.date) {
+      if (!account.id || !account.date) {
         this.$message.error("账号记录缺少 id/date，无法保存代理");
         return;
       }
@@ -464,8 +456,8 @@ export default {
           type: "update",
           fileName: "account",
           item: {
-            id: this.urldata.id,
-            date: this.urldata.date,
+            id: account.id,
+            date: account.date,
             proxy: normalized.value,
           },
         });
@@ -473,14 +465,12 @@ export default {
           this.$message.error((res && res.message) || "保存代理失败");
           return;
         }
-        this.proxyList = normalized.value.proxies.map((item) => ({ ...item }));
-        this.urldata = {
-          ...this.urldata,
-          proxy: normalized.value,
-        };
-        this.$route.meta.proxy = normalized.value;
+        account.proxy = normalized.value;
+        if (this.urldata === account) {
+          this.proxyList = normalized.value.proxies.map((item) => ({ ...item }));
+          this.warnSharedLoginProxyConflict(normalized.value);
+        }
         this.$message.success("代理配置已保存");
-        this.warnSharedLoginProxyConflict(normalized.value);
         await usePermissionStore().GenerateRoutes();
       } catch (e) {
         this.$message.error(
@@ -549,7 +539,8 @@ export default {
       }
     },
     async openLoginWindow() {
-      if (this.openingChrome) return;
+      if (this.opening || this.openingChrome) return;
+      clearTimeout(this._autoOpenTimer);
       if (!this.ptConfig[this.title]) {
         this.$message.error("未找到平台配置：" + this.title);
         return;
@@ -602,47 +593,25 @@ export default {
       }
     },
     deleteData() {
+      const account = this.urldata;
       this.$confirm("此操作将永久删除该数据, 是否继续?", "提示", {
         confirmButtonText: "确定",
         cancelButtonText: "取消",
         type: "warning",
-      }).then(() => {
-        dataRequest({
+      }).then(async () => {
+        const result = await dataRequest({
           type: "delete",
           fileName: "account",
-          item: this.urldata,
-        }).then(() => {
-          this.$message({
-            type: "success",
-            message: "删除成功!",
-          });
-
-          usePermissionStore()
-            .GenerateRoutes()
-            .then(() => {
-              setTimeout(() => {
-                const accountRoutes = this.$router
-                  .getRoutes()
-                  .filter(
-                    (route) =>
-                      typeof route.path === "string" &&
-                      route.path.startsWith("/accountManager/") &&
-                      route.meta &&
-                      route.meta.pt
-                  );
-                if (accountRoutes.length > 0) {
-                  const targetPath = accountRoutes[0].path;
-                  if (this.$route.path !== targetPath) {
-                    this.$router.push(targetPath);
-                  }
-                  useAppStore().setData("isRoute", "accountManager");
-                } else {
-                  this.$router.push("/");
-                  useAppStore().setData("isRoute", "/");
-                }
-              }, 200);
-            });
+          item: account,
         });
+        if (!result || result.success === false) {
+          this.$message.error((result && result.message) || "删除账号失败");
+          return;
+        }
+        await usePermissionStore().GenerateRoutes();
+        this.$message.success("删除成功!");
+      }).catch((error) => {
+        if (error !== "cancel" && error !== "close") this.$message.error(error.message || "更新账号列表失败");
       });
     },
   },

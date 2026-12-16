@@ -71,18 +71,52 @@ function rec(over = {}) {
   { filePath: "/tmp/other.mp4" },
   { pt: "抖音" },
   { partition: "persist:字探抖音" },
-  { phone: "字探-" },
 ].forEach((over) => {
   assert.strictEqual(findExistingScheduled([rec(over)], rec()), undefined, JSON.stringify(over));
 });
 
-// 5. 非定时任务的历史记录（干跑登记）不参与去重
+// 5. 分组名只负责组织：同一 accountKey 跨组复用一个定时任务身份
+{
+  const inGroupA = rec({
+    phone: "甲组-共享号", group: "甲组", accountKey: "共享号",
+    partition: "persist:共享号视频号",
+  });
+  const inGroupB = rec({
+    phone: "乙组-共享号", group: "乙组", accountKey: "共享号",
+    partition: "persist:共享号视频号",
+  });
+  assert.strictEqual(scheduledKey(inGroupA), scheduledKey(inGroupB));
+  assert.strictEqual(findExistingScheduled([inGroupA], inGroupB), inGroupA);
+}
+
+// 6. accountKey 缺 partition 时仍按账号身份去重；同组不同账号保持独立
+{
+  const first = rec({ phone: "甲组-一号", group: "甲组", accountKey: "一号", partition: "" });
+  const sameAcrossGroups = rec({ phone: "乙组-一号", group: "乙组", accountKey: "一号", partition: "" });
+  const otherInGroup = rec({ phone: "甲组-二号", group: "甲组", accountKey: "二号", partition: "" });
+  assert.strictEqual(findExistingScheduled([first], sameAcrossGroups), first);
+  assert.strictEqual(findExistingScheduled([first], otherInGroup), undefined);
+}
+
+// 7. 没有新账号字段时，partition 归一与旧 phone 前缀规则仍兼容
+{
+  const partitionedA = rec({ phone: "甲组-备注A", group: "甲组", accountKey: "", partition: "测试-旧值视频号" });
+  const partitionedB = rec({ phone: "乙组-备注B", group: "乙组", accountKey: "", partition: "测试视频号" });
+  assert.strictEqual(scheduledKey(partitionedA), scheduledKey(partitionedB));
+  assert.strictEqual(findExistingScheduled([partitionedA], partitionedB), partitionedA);
+
+  const legacyA = rec({ phone: "旧组-账号备注A", group: "", accountKey: "", partition: "" });
+  const legacyB = rec({ phone: "旧组-账号备注B", group: "", accountKey: "", partition: "" });
+  assert.strictEqual(findExistingScheduled([legacyA], legacyB), legacyA);
+}
+
+// 8. 非定时任务的历史记录（干跑登记）不参与去重
 {
   const plain = { ...base, id: "p1", publishStatus: "success" };
   assert.strictEqual(findExistingScheduled([plain], rec()), undefined);
 }
 
-// 6. 空值归一：null/undefined 与空串等价，避免同任务被判成不同
+// 9. 空值归一：null/undefined 与空串等价，避免同任务被判成不同
 {
   const a = rec({ phone: null });
   const b = rec({ phone: "" });
@@ -90,7 +124,7 @@ function rec(over = {}) {
   assert.strictEqual(findExistingScheduled([a], b), a);
 }
 
-// 7. 越界输入不抛错
+// 10. 越界输入不抛错
 {
   assert.strictEqual(findExistingScheduled(null, rec()), undefined);
   assert.strictEqual(findExistingScheduled([], rec()), undefined);

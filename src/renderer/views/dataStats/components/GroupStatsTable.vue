@@ -13,12 +13,12 @@
         <span class="group-name">{{ row.group }}</span>
       </template>
     </el-table-column>
-    <el-table-column label="平台" width="150">
+    <el-table-column label="平台账号" min-width="150" show-overflow-tooltip>
       <template #default="{ row }">
         <span v-if="row.isGroupTotal" class="total-label">分组总计</span>
         <span v-else class="platform-cell">
           <img v-if="ptIcon(row.platform)" class="pt-icon" :src="ptIcon(row.platform)" alt="" />
-          <span class="platform-link">{{ row.platform }}</span>
+          <span class="platform-link">{{ row.accountLabel }}</span>
         </span>
       </template>
     </el-table-column>
@@ -50,8 +50,8 @@
 
 <script>
 import { PT_ICONS } from "../ptIcons";
-import { compareGroups } from "../../../../shared/accountGroupOrder.js";
-import { safeRouteSegment } from "@/utils/safeRouteSegment";
+import { accountDisplayLabel, buildAccountPartitionOf } from "../../../../shared/accountIdentity.js";
+import { usePermissionStore } from "@/store/permission";
 
 /** 不参与统计的平台 */
 const EXCLUDED = new Set(["番茄视频", "掘金"]);
@@ -64,52 +64,40 @@ export default {
   },
   computed: {
     rows() {
-      // 账号树分组顺序（与侧边栏一致）
-      let tree = {};
-      try {
-        tree = JSON.parse(localStorage.getItem("accountTree") || "{}");
-      } catch (e) {
-        tree = {};
-      }
-      const orderOf = (phone) => tree[phone] && tree[phone].meta && tree[phone].meta.groupOrder;
-
-      // 以账号树为骨架（未采集的平台也显示，值为 -），再按分组排序
-      const groups = [];
-      for (const [phone, node] of Object.entries(tree)) {
-        const pts = ((node && node.children) || [])
-          .map((c) => (c.meta && c.meta.pt) || c.path)
-          .filter((pt) => pt && !EXCLUDED.has(pt));
-        if (pts.length) {
-          groups.push({ phone, groupOrder: orderOf(phone), pts });
-        }
-      }
-      groups.sort((a, b) => compareGroups(a.phone, a.groupOrder, b.phone, b.groupOrder));
-
+      // 直接跟随动态路由更新，分组改名后沿用当前账号的快照和新路径。
+      const groups = usePermissionStore().routers.filter((route) =>
+        route.path.startsWith("/data-stats/group/")
+      );
       const latestOf = new Map(
-        this.accounts.map((a) => [`${a.group}/${a.platform}`, a.latest])
+        this.accounts.filter((a) => a.partition).map((a) => [a.partition, a.latest])
       );
       const rows = [];
       for (const g of groups) {
+        const group = g.meta.phone;
+        const children = g.children.filter((child) => !EXCLUDED.has(child.meta.pt));
+        if (!children.length) continue;
         const total = { fans: 0, likes: 0, comments: 0, favorites: 0 };
         let hasData = false;
-        g.pts.forEach((pt, idx) => {
-          const snap = latestOf.get(`${g.phone}/${pt}`);
+        children.forEach((child, idx) => {
+          const pt = child.meta.pt;
+          const partition = buildAccountPartitionOf(child.meta, pt);
+          const snap = latestOf.get(partition);
           if (snap) {
             hasData = true;
             for (const k of Object.keys(total)) total[k] += Number(snap[k]) || 0;
           }
           rows.push({
-            key: `${g.phone}/${pt}`,
-            group: g.phone,
+            path: `${g.path}/${child.path}`,
+            group,
             platform: pt,
+            accountLabel: accountDisplayLabel(child.meta),
             // 分组列合并范围 = 平台明细行 + 末尾分组总计行
-            groupRowspan: idx === 0 ? g.pts.length + 1 : 0,
+            groupRowspan: idx === 0 ? children.length + 1 : 0,
             ...(snap || {}),
           });
         });
         rows.push({
-          key: `${g.phone}/__total__`,
-          group: g.phone,
+          group,
           platform: "",
           isGroupTotal: true,
           groupRowspan: 0,
@@ -132,9 +120,8 @@ export default {
     // 点击明细行跳转到对应「分组 × 平台」统计页；总计行不跳转
     onRowClick(row) {
       if (row.isGroupTotal) return;
-      const path = `/data-stats/group/${safeRouteSegment(row.group)}/${safeRouteSegment(row.platform)}`;
-      if (this.$route.path !== path) {
-        this.$router.push(path).catch(() => {});
+      if (this.$route.path !== row.path) {
+        this.$router.push(row.path).catch(() => {});
       }
     },
     ptIcon(platform) {

@@ -144,10 +144,6 @@ function vueMethod(relative, name, globals = {}) {
     assert.equal(requests[0].type, "get", "列表未刷新时先补读持久化记录");
     assert.equal(requests[1].item.publishStatus, "abnormal", "快速防重回执也必须保存终态");
   }
-  for (const name of ["open", "openRepublish", "resetState", "openDirectory"]) {
-    // 只检查会话重置的直接赋值；其余行为仍由组件既有回归覆盖。
-    const method = vueMethod("../src/renderer/components/LocalVideoPublish.vue", name);
-    assert.ok(method.toString().includes("this.preferNativeSchedule = false"), `${name} 必须清掉上次勾选`);
-  }
+  // 各表单入口清除原生定时的行为见 test-video-edit-flow.js。
   console.log("test-native-schedule: 参数、时区、路由、GUI与共享回执断言全部通过");
 })().catch(error => { console.error(error); process.exitCode = 1; });

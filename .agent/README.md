@@ -5,6 +5,10 @@
 - [`skills/`](./skills/) — 可复用技能（符号链接到根目录 `skills/`）：`matrixmedia-cli-publish`（CLI 发布驱动）、`ui-ux-pro-max`（界面设计）
 - 本文件 — **AI 自动 e2e 开发模式**工作流引导
 
+## 客户端重构
+
+接手时先看[仓库规则](../AGENTS.md)、[重构导航](../docs/README.md)和[当前交接](../docs/重构交接.md)。硕米TV 导入按[原清单](../docs/硕米TV画布素材接入实施清单.md)验收。发布主链路变更按下方流程取证。
+
 ## AI 自动 e2e 开发模式
 
 > 适用：发布主链路（`src/main/services/upLoad/`、`publishOutcome.js`、`publishVideo.js`、CLI publish 段）及一切「能上真实平台验证」的改动。契约要求见 `AGENTS.md`「测试 / 验证流程」第 6 条。
@@ -17,7 +21,7 @@ AI 开发发布相关功能时，**不允许只跑单测就交差**——必须�
 
 ### 第 1 步：实现 + 单测
 
-按常规完成代码与对应单测（`scripts/test-*.js`，回归命令见 `package.json` 的 `test:*`）。单测全绿只是入场券。
+在 [scripts/tests.json](../scripts/tests.json) 登记对应脚本。用 `node scripts/run-tests.js --list` 查找短名，再用 `node scripts/run-tests.js <短名>` 执行相关测试。
 
 ### 第 2 步：e2e 真实平台验证（免打包）
 
@@ -43,7 +47,7 @@ node e2e/run.js -p <受影响平台代码> --yes
 
 ### 第 4 步：收敛标准
 
-- 退出码 0，目标平台全部 `draftVerified=true`（或明确跳过原因）
+- 记录退出码和每个目标平台的 `draftVerified`。已核验通过需退出码 0 且目标平台 `draftVerified=true`。跳过、仅预演和 `draft_unverified` 分别记录原因及待核对项。
 - 无 `NEEDS_ATTENTION` / `LEGACY_SUCCESS`（后者说明产物没含新逻辑，先重新构建）
 - 信号文案变化时同步 `scripts/test-publish-abnormal.js` 用例（回归：`node scripts/run-tests.js publish-abnormal`）
 

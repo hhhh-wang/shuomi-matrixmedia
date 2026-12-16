@@ -1,12 +1,15 @@
 <template>
-  <div>
+  <div @drop.stop.prevent>
     <el-dialog
       title="填写发布内容"
+      class="publish-dialog video-editor"
+      top="5vh"
       :close-on-click-modal="false"
       :visible.sync="metaVisible"
       :close-on-press-escape="false"
-      width="800px"
-      @close="handleMetaClose"
+      width="min(1120px, 94vw)"
+      @open="focusVideoEditor"
+      @close="handleStepClose"
     >
       <!-- 选视频行：小方块缩略图 + 文件名同行；方块/行内可直接拖入替换，
            点击方块预览播放，点「替换」弹系统文件框（#72） -->
@@ -15,9 +18,12 @@
         @dragover.prevent
         @drop.stop.prevent="onFileLineDrop"
       >
-        <div
+        <button
+          ref="filePicker"
+          type="button"
           class="file-thumb"
           :title="localFilePath ? '点击预览播放' : '点击选择或拖入视频文件'"
+          :aria-label="localFilePath ? '预览播放' : '选择视频文件'"
           @click="localFilePath ? openVideoPreview() : reselectVideoFile()"
         >
           <img
@@ -28,9 +34,9 @@
           />
           <i v-else-if="localFilePath" class="el-icon-video-play" />
           <i v-else class="el-icon-upload" />
-        </div>
+        </button>
         <div class="file-meta">
-          <div class="file-name">
+          <div class="file-name" :title="localFilePath">
             <template v-if="localFilePath">
               <strong>已选文件：</strong>{{ displayFileName }}
             </template>
@@ -40,7 +46,7 @@
             支持 mp4 / mov / mkv / avi / webm / m4v，选中后自动填入名称
           </div>
           <div class="file-actions" v-else>
-            <el-button type="text" size="mini" @click="reselectVideoFile"
+            <el-button type="text" size="mini" :disabled="choosingFile" @click="reselectVideoFile"
               >替换</el-button
             >
             <el-button
@@ -57,8 +63,11 @@
       <el-dialog
         title="视频预览"
         :visible.sync="previewVisible"
-        width="640px"
+        class="publish-dialog"
+        top="5vh"
+        width="min(720px, 94vw)"
         append-to-body
+        @closed="restorePreviewFocus"
       >
         <el-alert
           v-if="previewFailed"
@@ -76,7 +85,7 @@
           style="width: 100%; max-height: 70vh; background: #000"
         />
       </el-dialog>
-      <el-form label-width="88px" class="meta-form">
+      <el-form v-if="metaVisible" :key="editorId" label-width="104px" class="meta-form">
         <el-form-item label="名称">
           <el-input
             v-model="form.title"
@@ -85,7 +94,7 @@
         </el-form-item>
         <el-form-item label="视频标题">
           <div class="ai-field-row">
-            <el-input v-model="form.bt1" placeholder="发布时使用的标题" />
+            <el-input ref="videoTitle" v-model="form.bt1" placeholder="发布时使用的标题" />
             <ai-generate-button
               :active="metaVisible"
               kind="title"
@@ -96,7 +105,7 @@
           <div
             style="font-size: 12px; line-height: 18px; margin-top: 4px"
             :style="{
-              color: formTitleCharCount > 30 ? '#f56c6c' : '#909399',
+              color: formTitleCharCount > 30 ? 'var(--err)' : 'var(--text-2)',
             }"
           >
             当前 {{ formTitleCharCount }} 字（抖音硬限 30 字，超出将无法提交至抖音）
@@ -162,9 +171,15 @@
         </el-form-item>
         <el-form-item label="封面图片">
           <div class="cover-field-row">
-            <el-button size="small" @click="chooseCoverImage">{{
+            <el-button size="small" :disabled="choosingFile" @click="chooseCoverImage('coverPath')">{{
               form.coverPath ? "重新选择封面" : "选择封面图片"
             }}</el-button>
+            <el-button
+              v-if="$listeners['select-canvas-image']"
+              size="small"
+              @click="$emit('select-canvas-image', 'cover')"
+              >从硕米TV选择</el-button
+            >
             <el-button
               v-if="form.coverPath"
               type="text"
@@ -184,7 +199,7 @@
         </el-form-item>
         <el-form-item label="横版封面">
           <div class="cover-field-row">
-            <el-button size="small" @click="chooseHorizontalCoverImage">{{
+            <el-button size="small" :disabled="choosingFile" @click="chooseCoverImage('horizontalCoverPath')">{{
               form.horizontalCoverPath ? "重新选择横版封面" : "选择横版封面 (4:3)"
             }}</el-button>
             <el-button
@@ -203,31 +218,7 @@
             >
           </div>
           <p class="bt2-tip">
-            选填，推荐 4:3（如 1440×1080）。用于 <strong>哔哩哔哩</strong>（自动同步 4:3 推荐与 16:9 个人空间封面）及横版封面槽位。
-          </p>
-        </el-form-item>
-        <el-form-item label="横版封面">
-          <div class="cover-field-row">
-            <el-button size="small" @click="chooseHorizontalCoverImage">{{
-              form.horizontalCoverPath ? "重新选择横版封面" : "选择横版封面 (4:3)"
-            }}</el-button>
-            <el-button
-              v-if="form.horizontalCoverPath"
-              type="text"
-              size="small"
-              class="cover-clear"
-              @click="form.horizontalCoverPath = ''"
-              >清除</el-button
-            >
-            <span
-              v-if="form.horizontalCoverPath"
-              class="cover-name"
-              :title="form.horizontalCoverPath"
-              >{{ horizontalCoverFileName }}</span
-            >
-          </div>
-          <p class="bt2-tip">
-            选填，推荐 4:3（如 1440×1080）。用于 <strong>抖音</strong> 横版封面槽位，保持原 4:3 比例上传（不裁切为 3:4）。
+            选填，推荐 4:3（如 1440×1080）。抖音按原比例上传，哔哩哔哩会同步 4:3 推荐封面和 16:9 个人空间封面。
           </p>
         </el-form-item>
         <el-form-item label="定时发布">
@@ -253,21 +244,24 @@
           </p>
         </el-form-item>
       </el-form>
-      <div slot="footer" class="dialog-footer">
+      <div slot="footer" class="publish-footer">
         <el-button @click="metaVisible = false">取消</el-button>
-        <el-button type="primary" @click="onMetaNext">下一步</el-button>
+        <el-button type="primary" :disabled="choosingFile" @click="onMetaNext">下一步</el-button>
       </div>
     </el-dialog>
 
     <el-dialog
       title="选择账号并发布"
+      class="publish-dialog"
+      top="5vh"
       :close-on-click-modal="false"
       :visible.sync="platformVisible"
       :close-on-press-escape="false"
-      width="800px"
-      @close="handlePlatformClose"
+      width="min(800px, 94vw)"
+      @open="focusStep('accountStep')"
+      @close="handleStepClose"
     >
-      <el-form class="video-form">
+      <el-form ref="accountStep" class="video-form" tabindex="-1" aria-label="发布选项和账号">
         <el-form-item label="是否显示自动化发布过程">
           <el-switch
             v-model="thisShow"
@@ -413,7 +407,8 @@
         description="请先在右上角添加媒体平台账号"
       />
 
-      <div slot="footer" class="dialog-footer">
+      <div slot="footer" class="publish-footer">
+        <span class="publish-summary">{{ publishSummary }}</span>
         <el-button :disabled="publishing" @click="goBackToMeta"
           >上一步</el-button
         >
@@ -432,14 +427,18 @@
 
     <el-dialog
       :title="attrsDialogTitle"
+      class="publish-dialog"
+      top="5vh"
       :close-on-click-modal="false"
       :visible.sync="attrsVisible"
       :close-on-press-escape="false"
-      width="920px"
-      @close="handleAttrsClose"
+      :show-close="!publishing"
+      width="min(920px, 94vw)"
+      @open="focusStep('confirmStep')"
+      @close="handleStepClose"
     >
-      <p v-if="!attrsHasSph" class="bt2-tip">
-        当前未勾选视频号，无需配置第三方属性，确认后可直接发布。
+      <p ref="confirmStep" class="confirm-content" tabindex="-1">
+        {{ dirBatchFiles.length ? `目录发布 · ${dirBatchFiles.length} 个视频` : form.bt1 }}
       </p>
       <el-table
         :data="checkedPlatformNodes"
@@ -448,7 +447,12 @@
         style="width: 100%"
       >
         <el-table-column prop="pt" label="平台" width="100" />
-        <el-table-column prop="phone" label="账号" min-width="140" />
+        <el-table-column label="账号" min-width="140">
+          <template slot-scope="{ row }">
+            {{ row.accountName || row.phone }}
+            <span v-if="row.defaultPublishToDraft" class="mm-text-2">（默认存草稿）</span>
+          </template>
+        </el-table-column>
         <el-table-column label="第三方属性" min-width="420">
           <template slot-scope="{ row }">
             <div
@@ -580,12 +584,18 @@
         挂载失败时不会直接发布：视频处理完成后会自动转存草稿并提示「需要处理」，请到视频号后台手动确认。
       </p>
 
-      <div slot="footer" class="dialog-footer">
+      <div slot="footer" class="publish-footer">
+        <span class="publish-summary">{{ publishSummary }}</span>
         <el-button :disabled="publishing" @click="goBackToPlatform"
           >上一步</el-button
         >
         <el-button :disabled="publishing" @click="attrsVisible = false"
           >取消</el-button
+        >
+        <el-button
+          :disabled="publishing || scheduledPublish"
+          @click="handleBatchPublishToDraft"
+          >发布到草稿</el-button
         >
         <el-button
           type="primary"
@@ -594,66 +604,35 @@
           @click="handleBatchPublish"
           >发布</el-button
         >
-        <el-button
-          type="primary"
-          :loading="publishing"
-          :disabled="publishing"
-          @click="handleBatchPublishToDraft"
-          >发布到草稿</el-button
-        >
       </div>
     </el-dialog>
 
-    <!-- Directory batch publish dialog -->
     <el-dialog
       title="目录批量发布"
+      class="publish-dialog"
+      top="5vh"
       :close-on-click-modal="false"
       :visible.sync="dirPublishVisible"
       :close-on-press-escape="false"
-      width="700px"
-      @close="handleDirPublishClose"
+      width="min(1120px, 94vw)"
+      @open="focusStep('directoryPicker')"
+      @close="handleStepClose"
     >
-      <div
-        style="
-          margin-bottom: 16px;
-          display: flex;
-          gap: 10px;
-          flex-wrap: wrap;
-          align-items: center;
-        "
-      >
-        <el-button size="small" @click="chooseBatchDir">
+      <div class="directory-row">
+        <el-button ref="directoryPicker" size="small" :disabled="dirChecking || choosingFile" @click="chooseBatchDir">
           {{ dirPath ? "重新选择目录" : "选择目录" }}
         </el-button>
-        <span
-          v-if="dirPath"
-          style="font-size: 13px; color: #606266; word-break: break-all"
-          >{{ dirPath }}</span
-        >
+        <span v-if="dirPath">{{ dirPath }}</span>
       </div>
-      <div
-        style="
-          margin-bottom: 16px;
-          display: flex;
-          gap: 10px;
-          flex-wrap: wrap;
-          align-items: center;
-        "
-      >
-        <el-button size="small" @click="chooseBatchXlsx">
+      <div class="directory-row">
+        <el-button size="small" :disabled="dirChecking || choosingFile" @click="chooseBatchXlsx">
           {{ dirXlsxRows.length ? "重新选择声明文件" : "选择声明文件 (xlsx)" }}
         </el-button>
-        <el-button size="small" type="text" @click="downloadBatchTemplate"
-          >下载模版</el-button
+        <el-button size="small" type="text" :disabled="choosingFile" @click="downloadBatchTemplate"
+          >下载模板</el-button
         >
-        <span v-if="dirXlsxError" style="color: #f56c6c; font-size: 13px">{{
-          dirXlsxError
-        }}</span>
-        <span
-          v-else-if="dirXlsxRows.length"
-          style="font-size: 13px; color: #67c23a"
-          >已加载 {{ dirXlsxRows.length }} 条记录</span
-        >
+        <span v-if="dirXlsxError" class="mm-text-err" role="alert">{{ dirXlsxError }}</span>
+        <span v-else-if="dirXlsxRows.length">已加载 {{ dirXlsxRows.length }} 条记录</span>
       </div>
       <p class="bt2-tip" style="margin-bottom: 12px">
         声明文件支持列：文件名 / 标题 / 简介 / 标签 / 视频号短标题 / 封面（选填，填图片路径，绝对路径或相对视频目录均可；视频号仅支持
@@ -662,17 +641,19 @@
 
       <el-table
         v-if="dirXlsxRows.length"
-        :data="dirXlsxRows"
+        :data="dirPreviewRows"
         size="mini"
         max-height="260"
         style="width: 100%; margin-bottom: 16px"
       >
-        <el-table-column
-          prop="fileName"
-          label="文件名"
-          min-width="160"
-          show-overflow-tooltip
-        />
+        <el-table-column label="文件名" min-width="160">
+          <template slot-scope="{ row }">
+            {{ row.fileName }}
+            <div v-if="row.matchedFileName && row.fileName !== row.matchedFileName" class="mm-text-2">
+              实际文件 {{ row.matchedFileName }}
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column
           prop="title"
           label="标题"
@@ -703,15 +684,13 @@
           min-width="120"
           show-overflow-tooltip
         />
-        <el-table-column label="文件状态" width="80">
+        <el-table-column label="文件状态" width="155" fixed="right">
           <template slot-scope="{ row }">
-            <span
-              :style="{
-                color: dirFileExists(row.fileName) ? '#67c23a' : '#f56c6c',
-              }"
-            >
-              {{ dirFileExists(row.fileName) ? "✓" : "✗" }}
-            </span>
+            <span v-if="dirChecking">校验中…</span>
+            <span v-else-if="!dirPath">待选择目录</span>
+            <span v-else-if="row.fileError" class="mm-text-err">{{ row.fileError }}</span>
+            <span v-else-if="row.resolvedPath" class="mm-text-ok">已匹配</span>
+            <span v-else>待校验</span>
           </template>
         </el-table-column>
       </el-table>
@@ -739,11 +718,13 @@
         </el-form-item>
       </el-form>
 
-      <div slot="footer" class="dialog-footer">
+      <div slot="footer" class="publish-footer">
+        <span class="publish-summary" aria-live="polite">{{ directorySummary }}</span>
         <el-button @click="dirPublishVisible = false">取消</el-button>
         <el-button
           type="primary"
-          :disabled="!dirPath || !dirXlsxRows.length"
+          :loading="dirChecking"
+          :disabled="choosingFile || !dirPath || !dirXlsxRows.length"
           @click="onDirPublishNext"
           >下一步</el-button
         >
@@ -754,9 +735,12 @@
 
 <script>
 import { ipcRenderer, nativeImage } from "electron";
+import { isAbsolute } from "path";
+import { isLocalImage } from "../../shared/canvasPublishPrefill.js";
 import { getLocalVideoUrl, getVideoThumbnail } from "@/utils/localVideoPreview";
 import moment from "moment";
 import dataRequest from "@/utils/dataRequest";
+import { submitPublishTask } from "@/utils/submitPublishTask";
 import ptConfig from "@/utils/configUrl";
 import openLoginWindow from "@/utils/openLoginWindow";
 import {
@@ -791,6 +775,11 @@ import {
   recordAccountNameOf,
   recordGroupOf,
 } from "../../shared/accountIdentity.js";
+import {
+  failedPublishAccountIds,
+  findPublishAccountRecord,
+  uniquePublishAccounts,
+} from "../../shared/publishAccountSelection.js";
 import {
   buildVideoLinkOption,
   getDisplayableVideoLinkTypes,
@@ -828,8 +817,21 @@ function fileStem(p) {
   return i > 0 ? b.slice(0, i) : b;
 }
 
-function parseBqToTags(raw) {
-  return normalizeVideoTags(raw);
+function isVideoFile(filePath) {
+  return /\.(mp4|mov|mkv|avi|webm|m4v)$/i.test(filePath);
+}
+
+function videoForm(filePath, fields = {}) {
+  return {
+    title: String(fields.title || fileStem(filePath)).trim(),
+    bt1: String(fields.bt1 || "").trim(),
+    description: String(fields.description || fields.bdText || "").trim(),
+    shortTitle: String(fields.shortTitle || fields.bt2Filled || "").trim(),
+    coverPath: String(fields.coverPath || "").trim(),
+    horizontalCoverPath: String(fields.horizontalCoverPath || "").trim(),
+    noDownload: fields.noDownload === true,
+    collection: String(fields.collection || "").trim(),
+  };
 }
 
 /** 话题平台依赖「#词」；标签多选无 # 时自动补上，已带 # 的不重复添加 */
@@ -843,12 +845,76 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function buildVideoPublishRecord(payload, currentDate) {
+  const data = payload.data || {};
+  const scheduledTask = payload.scheduleMode === "local";
+  const publishMode = payload.publishMode || "publish";
+  return {
+    bookName: payload.bookName,
+    textOtherName: data.textOtherName || payload.textOtherName,
+    textType: payload.textType || "local",
+    pt: payload.pt,
+    selectedFile: payload.selectedFile,
+    bt: data.bt1 || data.title,
+    title: data.title,
+    description: data.description,
+    shortTitle: data.shortTitle,
+    tags: data.tags,
+    bt2: data.bt2,
+    bt2Filled: data.bt2Filled,
+    bdText: data.bdText,
+    bq: data.bq,
+    creativeStatement: data.creativeStatement,
+    noDownload: data.noDownload === true,
+    collection: data.collection || "",
+    publishOptions: payload.publishOptions,
+    coverPath: data.coverPath || "",
+    horizontalCoverPath: data.horizontalCoverPath || "",
+    filePath: payload.filePath,
+    useragent: payload.useragent,
+    phone: payload.phone,
+    group: payload.group,
+    accountName: payload.accountName,
+    accountKey: payload.accountKey,
+    partition: payload.partition,
+    url: ptConfig[payload.pt]?.listIndex,
+    uploadUrl: payload.url,
+    date: currentDate,
+    useRealBrowser: Boolean(payload.useRealBrowser),
+    scheduleMode: payload.scheduleMode || "immediate",
+    scheduledTask,
+    scheduledPublishAt: payload.scheduledPublishAt ?? null,
+    scheduledPublishAtText: payload.scheduledPublishAtText || "",
+    nativeScheduleAt: payload.nativeScheduleAt ?? null,
+    nativeScheduleVerified: payload.nativeScheduleVerified === true,
+    publishMode,
+    publishToDraft: payload.publishToDraft === true,
+    publishAttemptCount: 1,
+    republishCount: 0,
+    publishSuccessCount: 0,
+    publishFailCount: 0,
+    publishStatus: scheduledTask
+      ? "scheduled"
+      : publishMode === "draft"
+      ? "drafting"
+      : "publishing",
+    lastPublishMessage: scheduledTask
+      ? "等待定时发布"
+      : publishMode === "draft"
+      ? "等待保存草稿结果"
+      : "等待发布结果",
+    lastPublishAt: Date.now(),
+  };
+}
+
 export default {
   name: "LocalVideoPublish",
   components: { AiGenerateButton },
   data() {
     return {
       ptConfig,
+      editorId: 0,
+      choosingFile: false,
       metaVisible: false,
       platformVisible: false,
       attrsVisible: false,
@@ -878,18 +944,7 @@ export default {
       checkAllPlatforms: false,
       checkAllIndeterminate: false,
       batchCreativeStatement: CREATIVE_STATEMENT_DEFAULT,
-      form: {
-        title: "",
-        bt1: "",
-        description: "",
-        shortTitle: "",
-        // 自定义封面图片绝对路径（发布第一步选图；重发时从历史记录带入）
-        coverPath: "",
-        // 横版封面绝对路径（4:3，如 1440×1080；B 站优先使用）
-        horizontalCoverPath: "",
-        noDownload: false,
-        collection: "",
-      },
+      form: videoForm(),
       thisShow: false,
       closeWindow: true,
       scheduledPublish: false,
@@ -897,24 +952,53 @@ export default {
       publishAt: "",
       republishContext: null,
       republishTextOtherName: "",
-      showLoginDialog: false,
-      loginData: {},
       treeData: [],
       taskHandlers: new Map(),
       defaultProps: {
         children: "children",
         label: "title",
       },
-      // Directory batch publish state
       dirPublishVisible: false,
       dirPath: "",
       dirXlsxRows: [], // [{fileName, title, description, tags, shortTitle, coverPath}]
       dirXlsxError: "",
+      dirChecking: false,
+      dirChecks: [],
       dirBatchFiles: [],
+      dirSubmittedTaskKeys: [],
       publishing: false,
     };
   },
   computed: {
+    editorVisible() {
+      return this.metaVisible || this.dirPublishVisible || this.platformVisible || this.attrsVisible;
+    },
+    dirPreviewRows() {
+      return this.dirXlsxRows.map((row, index) => {
+        const match = this.dirChecks[index];
+        if (!match) return row;
+        const fileError = match.error || match.coverError ||
+          (!match.exists || !match.resolvedPath ? "视频文件未匹配" : "");
+        return { ...row, ...match, fileError };
+      });
+    },
+    directorySummary() {
+      if (this.dirChecking) return "正在校验视频和封面…";
+      if (!this.dirChecks.length) return "";
+      const failed = this.dirPreviewRows.filter((row) => row.fileError).length;
+      return failed ? `${failed} 条记录需修正，请检查目录和声明文件` : `已匹配 ${this.dirChecks.length} 个视频`;
+    },
+    publishSummary() {
+      const accounts = this.checkedPlatformNodes;
+      if (!accounts.length) return "请选择发布账号";
+      const platforms = [...new Set(accounts.map((account) => account.pt))];
+      const drafts = accounts.filter((account) => account.defaultPublishToDraft).length;
+      const mode = this.scheduledPublish ? `定时 ${this.publishAt}` : "立即发布";
+      const parts = [platforms.join("、"), `${accounts.length} 个账号`];
+      if (drafts < accounts.length) parts.push(mode);
+      if (drafts) parts.push(`${drafts} 个默认存草稿`);
+      return parts.join(" · ");
+    },
     displayFileName() {
       return fileBaseName(this.localFilePath);
     },
@@ -982,6 +1066,8 @@ export default {
     ipcRenderer.on("getCookie-done", this._onGetCookieDone);
   },
   beforeDestroy() {
+    this.editorId++;
+    clearTimeout(this._loginRefresh);
     if (this._onGetCookieDone) {
       ipcRenderer.removeListener("getCookie-done", this._onGetCookieDone);
     }
@@ -1100,13 +1186,35 @@ export default {
       this._pushBqTags(tokens);
       this._clearBqInput();
     },
-    async chooseCoverImage() {
-      const picked = await ipcRenderer.invoke("dialog:openImageFile");
-      if (picked) this.form.coverPath = picked;
+    async chooseFile(channel) {
+      if (this.choosingFile || this.publishing || this.dirChecking) return;
+      const editor = this.editorId;
+      this.choosingFile = true;
+      try {
+        const result = await ipcRenderer.invoke(channel);
+        if (this.editorId === editor && this.editorVisible) return result;
+      } catch (error) {
+        if (this.editorId === editor) this.$message.error(`文件操作失败：${error.message}`);
+      } finally {
+        if (this.editorId === editor) this.choosingFile = false;
+      }
     },
-    async chooseHorizontalCoverImage() {
-      const picked = await ipcRenderer.invoke("dialog:openImageFile");
-      if (picked) this.form.horizontalCoverPath = picked;
+    async chooseCoverImage(field) {
+      const picked = await this.chooseFile("dialog:openImageFile");
+      if (picked && this.metaVisible) this.form[field] = picked;
+    },
+    setCanvasCover(filePath) {
+      if (!this.metaVisible || !isLocalImage(filePath)) return false;
+      this.form.coverPath = filePath;
+      return true;
+    },
+    applyCanvasImage(target, filePath, returnFocus) {
+      if (target !== "video-cover" || !isLocalImage(filePath) || this.publishing || this.choosingFile) return false;
+      if (!this.editorVisible) {
+        this.startEditor("", {}, returnFocus);
+        this.metaVisible = true;
+      }
+      return this.setCanvasCover(filePath);
     },
     /**
      * 封面文件发布前校验（GUI 直发不经 runSingleFilePublish 的 resolveCoverPath，
@@ -1142,41 +1250,60 @@ export default {
       if (request === this.thumbnailRequest) this.thumbnailUrl = url;
     },
     openVideoPreview() {
+      this._previewFocus = document.activeElement;
       this.previewFailed = false;
       this.previewVisible = true;
     },
-    // filePath 为空时直接弹窗、由拖入区选文件；有值则带入并重置表单
-    open(filePath) {
-      this.setLocalVideo(filePath);
-      const defaultTitle = fileStem(filePath);
-      this.bqTags = [];
-      this.bqComposing = false;
-      this.resetPlatformStatementState();
-      this.resetPlatformVideoLinks();
-      this.form = {
-        title: defaultTitle,
-        bt1: "",
-        description: "",
-        shortTitle: "",
-        coverPath: "",
-        horizontalCoverPath: "",
-        noDownload: false,
-        collection: "",
-      };
-      this.thisShow = false;
-      this.closeWindow = true;
-      this.scheduledPublish = false;
-      this.preferNativeSchedule = false;
-      this.publishAt = "";
-      this.republishContext = null;
-      this.republishTextOtherName = "";
-      this.metaVisible = true;
+    restorePreviewFocus() {
+      if (this.metaVisible && !this.previewVisible) this._previewFocus?.focus();
+      this._previewFocus = null;
     },
-    // 上一步：回到选文件环节，弹系统文件框换一个视频；换文件后按新文件重置表单
+    focusStep(refName) {
+      this.$nextTick(() => {
+        const ref = this.$refs[refName];
+        if (ref?.focus) ref.focus();
+        else ref?.$el?.focus();
+      });
+    },
+    focusVideoEditor() {
+      this.focusStep(this.localFilePath ? "videoTitle" : "filePicker");
+    },
+    startEditor(filePath, fields = {}, returnFocus) {
+      if (returnFocus || !this.editorVisible) this._returnFocus = returnFocus || document.activeElement;
+      this.resetState(filePath, fields);
+    },
+    // 先选封面再添加首个视频时保留已填内容，替换已有视频仍按新建重置。
+    open(filePath) {
+      if (this.publishing) return;
+      const replacing = this.metaVisible;
+      const fields = replacing && !this.localFilePath && this.form.coverPath && filePath
+        ? { ...this.form, tags: this.bqTags }
+        : {};
+      this.startEditor(filePath, fields);
+      this.metaVisible = true;
+      if (replacing) this.focusVideoEditor();
+    },
+    // 素材来源只预填可编辑字段。名称与实际发布标题分别映射到 title 和 bt1。
+    openCanvasAsset(payload = {}) {
+      const filePath = String(payload.filePath || "").trim();
+      if (this.publishing || !isAbsolute(filePath) || !isVideoFile(filePath)) return false;
+      if (payload.kind && payload.kind !== "video") return false;
+      if ([payload.coverPath, payload.horizontalCoverPath].some((path) => path && !isLocalImage(path))) return false;
+      this.startEditor(filePath, {
+        title: payload.name || payload.title,
+        bt1: payload.title,
+        description: payload.description,
+        shortTitle: payload.shortTitle,
+        tags: payload.tags,
+        coverPath: payload.coverPath,
+        horizontalCoverPath: payload.horizontalCoverPath,
+      }, payload.returnFocus);
+      this.metaVisible = true;
+      return true;
+    },
     async reselectVideoFile() {
-      const path = await ipcRenderer.invoke("dialog:openVideoFile");
-      if (!path) return;
-      this.open(path);
+      const path = await this.chooseFile("dialog:openVideoFile");
+      if (path && this.metaVisible) this.open(path);
     },
     // 已选文件行支持直接拖入视频文件替换（#72）
     onFileLineDrop(e) {
@@ -1185,40 +1312,21 @@ export default {
         null;
       if (!file) return;
       const path = file.path || "";
-      const ext = path.split(".").pop().toLowerCase();
-      if (!["mp4", "mov", "mkv", "avi", "webm", "m4v"].includes(ext)) {
+      if (!isVideoFile(path)) {
         this.$message.warning("请拖入视频文件（支持 mp4/mov/mkv/avi/webm/m4v）");
         return;
       }
       this.open(path);
     },
     openRepublish(payload = {}) {
+      if (this.publishing) return false;
       const filePath = payload.filePath || "";
       if (!filePath) {
         this.$message.warning("缺少历史视频路径，无法重发");
         return false;
       }
-      this.setLocalVideo(filePath);
-      const defaultTitle = fileStem(filePath);
       const form = payload.form || {};
-      this.form = {
-        title: (form.title || defaultTitle || "").trim(),
-        bt1: (form.bt1 || "").trim(),
-        description: (form.description || form.bdText || "").trim(),
-        shortTitle: (form.shortTitle || form.bt2Filled || "").trim(),
-        coverPath: (form.coverPath || "").trim(),
-        horizontalCoverPath: (form.horizontalCoverPath || "").trim(),
-        noDownload: form.noDownload === true,
-        collection: String(form.collection || "").trim(),
-      };
-      this.bqTags = parseBqToTags(form.tags || form.bq);
-      this.resetPlatformStatementState();
-      this.resetPlatformVideoLinks();
-      this.thisShow = false;
-      this.closeWindow = true;
-      this.scheduledPublish = false;
-      this.preferNativeSchedule = false;
-      this.publishAt = "";
+      this.startEditor(filePath, form, payload.returnFocus);
       this.republishTextOtherName = payload.textOtherName || fileStem(filePath);
       this.republishContext = {
         records: Array.isArray(payload.records) ? payload.records : [],
@@ -1226,76 +1334,18 @@ export default {
           ? payload.failedTargets
           : [],
       };
-      this.metaVisible = false;
       this.loadAccounts();
-      this.platformVisible = true;
-      this.$nextTick(() => {
-        const checkedKeys = this.resolveRepublishCheckedKeys(
-          this.republishContext.failedTargets
-        );
-        if (this.$refs.tree) {
-          this.$refs.tree.setCheckedKeys(checkedKeys);
-        }
-        this.applyRepublishPlatformStatements(form.creativeStatement);
-        this.applyRepublishPlatformVideoLinks();
-        this.onTreeCheck();
-      });
+      this.checkedPlatformIds = this.resolveRepublishCheckedKeys(this.republishContext.failedTargets);
+      this.applyRepublishPlatformStatements(form.creativeStatement);
+      this.applyRepublishPlatformVideoLinks();
+      this.showAccounts();
       return true;
     },
     resolveRepublishCheckedKeys(failedTargets = []) {
-      if (!Array.isArray(failedTargets) || failedTargets.length === 0)
-        return [];
-      const keys = [];
-      // 新分组模型：优先按 partition 匹配（同一分组同平台多账号时
-      // phone 前缀不再唯一），老记录缺失 partition 时回退账号登录主键
-      const targetSet = new Set(
-        failedTargets.map((v) => this.republishTargetKey(v))
-      );
-      (this.treeData || []).forEach((group) => {
-        (group.children || []).forEach((child) => {
-          if (targetSet.has(this.republishTargetKey(child))) {
-            keys.push(child.id);
-          }
-        });
-      });
-      return keys;
+      return failedPublishAccountIds(this.treeData, failedTargets);
     },
-    /** 重发匹配键：partition 优先，回退「登录主键 + 平台」 */
-    republishTargetKey(target) {
-      const pt = String((target && target.pt) || "").trim();
-      if (target && target.partition) {
-        return `p__${String(target.partition)}`;
-      }
-      return `k__${recordAccountKeyOf(target || {})}__${pt}`;
-    },
-
-    /**
-     * 按平台 + 账号身份查重发记录。
-     * @param {string} pt 平台
-     * @param {object} node 账号树子节点（含 accountKey / partition）
-     */
     findRepublishRecord(pt, node) {
-      if (
-        !this.republishContext ||
-        !Array.isArray(this.republishContext.records)
-      )
-        return null;
-      const records = this.republishContext.records;
-      const nodePartition = String((node && node.partition) || "");
-      const nodeKey = recordAccountKeyOf(node || {});
-      if (nodePartition) {
-        const byPartition = records.find(
-          (item) =>
-            String(item.pt || "") === String(pt || "") &&
-            String(item.partition || "") === nodePartition
-        );
-        if (byPartition) return byPartition;
-      }
-      return records.find(
-        (item) =>
-          String(item.pt || "") === String(pt || "") &&
-          recordAccountKeyOf(item) === nodeKey
-      );
+      return findPublishAccountRecord(this.republishContext?.records, { ...node, pt });
     },
 
     defaultBookName() {
@@ -1363,9 +1413,8 @@ export default {
       this.platformProductLoading = {};
       this.platformEntitySearched = {};
       this.platformEntityOptions = {};
-      // 注意：不要清 platformEntitySeq 与 componentSeq。
-      // 清了会让序号从头开始，上一次会话遗留的在途响应可能与新会话撞号而复活下拉；
-      // 序号源是全局单调的，跨会话继续递增即可。
+      // 清掉旧的待处理请求，componentSeq 继续单调递增，避免下次搜索撞号。
+      this.platformEntitySeq = {};
       this.platformEntityLoading = {};
     },
     getPlatformVideoLinkOptions(platform) {
@@ -1624,12 +1673,14 @@ export default {
         return;
       }
       if (this.platformProductLoading[row.id]) return;
+      const editor = this.editorId;
       const partition = buildAccountPartitionOf(row, row.pt);
       this.$set(this.platformProductLoading, row.id, true);
       try {
         const result = await ipcRenderer.invoke("sph:list-window-products", {
           partition,
         });
+        if (editor !== this.editorId) return;
         if (!result || result.ok !== true) {
           this.$message.warning((result && result.error) || "拉取橱窗商品失败");
           this.$set(this.platformProductOptions, row.id, []);
@@ -1640,11 +1691,12 @@ export default {
           this.$message.info("橱窗暂无商品，可手动输入商品编号");
         }
       } catch (e) {
+        if (editor !== this.editorId) return;
         this.$message.error(
           "拉取橱窗商品失败：" + (e && e.message ? e.message : e)
         );
       } finally {
-        this.$set(this.platformProductLoading, row.id, false);
+        if (editor === this.editorId) this.$set(this.platformProductLoading, row.id, false);
       }
     },
     validatePlatformVideoLinks(platforms) {
@@ -1708,22 +1760,26 @@ export default {
     },
     handleCheckAllPlatforms(checked) {
       if (!this.$refs.tree) return;
+      const leaves = this.getAllPlatformLeafNodes();
       const keys = checked
-        ? this.getAllPlatformLeafNodes().map((n) => n.id)
+        ? uniquePublishAccounts(leaves, this.checkedPlatformNodes).map((node) => node.id)
         : [];
       this.$refs.tree.setCheckedKeys(keys);
-      this.initPlatformStatementsForLeaves(this.getAllPlatformLeafNodes());
+      this.initPlatformStatementsForLeaves(leaves);
       this.onTreeCheck();
     },
-    onTreeCheck() {
+    onTreeCheck(clicked) {
       if (!this.$refs.tree) return;
-      const checkedLeaves = this.$refs.tree
+      const checked = this.$refs.tree
         .getCheckedNodes(true)
         .filter((n) => n && n.url);
+      const checkedLeaves = uniquePublishAccounts(checked, clicked?.children || [clicked]);
+      if (checkedLeaves.length !== checked.length) {
+        this.$refs.tree.setCheckedKeys(checkedLeaves.map((node) => node.id));
+      }
       this.checkedPlatformIds = checkedLeaves.map((n) => n.id);
       this.initPlatformStatementsForLeaves(checkedLeaves);
-      const allLeaves = this.getAllPlatformLeafNodes();
-      const total = allLeaves.length;
+      const total = uniquePublishAccounts(this.getAllPlatformLeafNodes()).length;
       const count = checkedLeaves.length;
       this.checkAllPlatforms = total > 0 && count === total;
       this.checkAllIndeterminate = count > 0 && count < total;
@@ -1870,18 +1926,22 @@ export default {
     },
 
     onMetaNext() {
+      if (!this.metaVisible || this.choosingFile) return;
       if (!this.localFilePath) {
         this.$message.warning("请先点击选择或拖入视频文件");
+        this.focusStep("filePicker");
         return;
       }
       if (!this.form.bt1 || !this.form.bt1.trim()) {
         this.$message.warning("请填写标题");
+        this.focusStep("videoTitle");
         return;
       }
       const nextBt2 = sanitizeVideohaoBt2Input(this.form.shortTitle);
       if (nextBt2 !== this.form.shortTitle) {
         this.form.shortTitle = nextBt2;
         this.warnBt2SpecialPunctuation();
+        this.focusStep("bt2Input");
         return;
       }
       const publishAtError = this.validatePublishAt();
@@ -1889,24 +1949,34 @@ export default {
         this.$message.warning(publishAtError);
         return;
       }
-      this.loadAccounts();
+      this.showAccounts();
+    },
+    showAccounts() {
+      if (!this.treeData.length) this.loadAccounts();
+      this.initPlatformStatementsForLeaves(this.getAllPlatformLeafNodes());
+      this.dirPublishVisible = false;
       this.metaVisible = false;
       this.platformVisible = true;
+      const editor = this.editorId;
       this.$nextTick(() => {
-        this.resetPlatformStatementState();
-        this.initPlatformStatementsForLeaves(this.getAllPlatformLeafNodes());
-        if (this.$refs.tree) {
-          this.$refs.tree.setCheckedKeys([]);
-        }
+        if (editor !== this.editorId || !this.platformVisible) return;
+        this.$refs.tree?.setCheckedKeys(this.checkedPlatformIds);
         this.onTreeCheck();
       });
     },
     goBackToMeta() {
+      if (this.publishing) return;
       this.platformVisible = false;
       this.attrsVisible = false;
-      this.metaVisible = true;
+      if (this.dirBatchFiles.length) {
+        this.dirPublishVisible = true;
+        this.dirBatchFiles = [];
+      } else {
+        this.metaVisible = true;
+      }
     },
     onPlatformNext() {
+      if (!this.platformVisible || this.publishing) return;
       const platforms = this.checkedPlatformNodes;
       if (!platforms.length) {
         this.$message.warning("请至少选择一个平台");
@@ -1915,7 +1985,9 @@ export default {
       // 先打开第 3 步，再关第 2 步，避免 platform close 误触发 resetState
       this.attrsVisible = true;
       this.platformVisible = false;
+      const editor = this.editorId;
       this.$nextTick(() => {
+        if (editor !== this.editorId || !this.attrsVisible) return;
         platforms
           .filter((node) => platformSupportsVideoLink(node.pt))
           .forEach((node) => {
@@ -1927,41 +1999,37 @@ export default {
       });
     },
     goBackToPlatform() {
+      if (this.publishing) return;
       this.platformVisible = true;
       this.attrsVisible = false;
     },
 
-    handleMetaClose() {
-      if (!this.platformVisible && !this.attrsVisible) {
-        this.resetState();
-      }
+    handleStepClose() {
+      // 每个步骤共用同一编辑状态，仅在最后一个对话框关闭时释放。
+      if (this.editorVisible) return;
+      this.resetState();
+      const trigger = this._returnFocus;
+      this._returnFocus = null;
+      this.$nextTick(() => {
+        if (!this.editorVisible && trigger?.isConnected) trigger.focus();
+      });
     },
 
-    handlePlatformClose() {
-      if (!this.metaVisible && !this.attrsVisible) {
-        this.resetState();
-      }
-    },
-    handleAttrsClose() {
-      if (!this.metaVisible && !this.platformVisible) {
-        this.resetState();
-      }
-    },
-
-    resetState() {
-      this.setLocalVideo("");
-      this.bqTags = [];
+    resetState(filePath = "", fields = {}) {
+      this.editorId++;
+      clearTimeout(this._loginRefresh);
+      this.choosingFile = false;
+      this.metaVisible = false;
+      this.platformVisible = false;
+      this.attrsVisible = false;
+      this.dirPublishVisible = false;
+      this.setLocalVideo(filePath);
+      this.form = videoForm(filePath, fields);
+      this.bqTags = normalizeVideoTags(fields.tags || fields.bq);
       this.bqComposing = false;
+      this.treeData = [];
       this.resetPlatformStatementState();
       this.resetPlatformVideoLinks();
-      this.form = {
-        title: "",
-        bt1: "",
-        description: "",
-        shortTitle: "",
-        coverPath: "",
-        horizontalCoverPath: "",
-      };
       this.thisShow = false;
       this.closeWindow = true;
       this.scheduledPublish = false;
@@ -1969,10 +2037,13 @@ export default {
       this.publishAt = "";
       this.republishContext = null;
       this.republishTextOtherName = "";
-      this.form.noDownload = false;
-      this.form.collection = "";
+      this.dirPath = "";
+      this.dirXlsxRows = [];
+      this.dirXlsxError = "";
+      this.dirChecking = false;
+      this.dirChecks = [];
       this.dirBatchFiles = [];
-      this.attrsVisible = false;
+      this.dirSubmittedTaskKeys = [];
     },
 
     loadAccounts() {
@@ -2000,6 +2071,7 @@ export default {
             group: recordGroupOf(child.meta),
             accountName: recordAccountNameOf(child.meta),
             accountKey: recordAccountKeyOf(child.meta),
+            partition: buildAccountPartitionOf(child.meta, child.meta.pt),
             date: child.meta.date,
             url: child.meta.url,
             // 透传账号"默认发布到草稿"设置，让 resolveEffectivePublishMode 能识别
@@ -2060,20 +2132,21 @@ export default {
             data.error
           );
         }
+        this.refreshAccountLoginFlags();
       });
-      setTimeout(() => {
-        this.loadAccounts();
-      }, 1000);
     },
 
-    hideLoginDialog() {
-      this.showLoginDialog = false;
-      setTimeout(() => {
-        this.loadAccounts();
-      }, 1000);
+    refreshAccountLoginFlags() {
+      // 只更新登录标识，替换树数据会清空正在编辑的账号勾选。
+      for (const account of this.getAllPlatformLeafNodes()) {
+        const flagName = accountLoginFlagNameOf(account, account.pt);
+        account.loggedIn = isAccountLoginFlagSet(flagName) ||
+          document.cookie.split(";").some((item) => item.trim() === `${flagName}=true`);
+      }
     },
 
     async reLogin(item) {
+      const editor = this.editorId;
       const partition = buildAccountPartitionOf(item, item.pt);
       try {
         const result = await openLoginWindow({ ...item, partition });
@@ -2087,11 +2160,18 @@ export default {
           "打开登录窗口失败：" + (e && e.message ? e.message : e)
         );
       }
-      // 旧逻辑里 hideLoginDialog 会在 dialog 关闭后调 loadAccounts；
-      // 这里手动延时调一次，让 cookie 落地后刷新登录状态。
-      setTimeout(() => {
-        if (typeof this.loadAccounts === "function") this.loadAccounts();
-      }, 2000);
+      if (editor !== this.editorId) return;
+      clearTimeout(this._loginRefresh);
+      this._loginRefresh = setTimeout(this.refreshAccountLoginFlags, 2000);
+    },
+
+    retainFailedAccounts(accounts) {
+      const failed = uniquePublishAccounts(accounts);
+      const ids = failed.map((account) => account.id);
+      this.checkedPlatformIds = ids;
+      this.$refs.tree?.setCheckedKeys(ids);
+      this.onTreeCheck();
+      this.$emit("published");
     },
 
     async handleBatchPublish() {
@@ -2103,7 +2183,7 @@ export default {
     },
 
     async submitBatchPublish(mode = "publish") {
-      if (this.publishing) return;
+      if (this.publishing || !this.attrsVisible) return;
       this.publishing = true;
       try {
         return await this.doSubmitBatchPublish(mode);
@@ -2123,7 +2203,7 @@ export default {
         return;
       }
       const checked = this.$refs.tree.getCheckedNodes(true);
-      const platforms = checked.filter((item) => item.url);
+      const platforms = uniquePublishAccounts(checked.filter((item) => item.url));
       if (platforms.length === 0) {
         this.$message.warning("请至少选择一个平台");
         return;
@@ -2184,15 +2264,12 @@ export default {
       const baseVideo = this.buildVideoPayload();
       const selectedFile = fileBaseName(this.localFilePath);
       const currentDate = moment().format("YYYY-MM-DD");
-      const scheduledAtText = String(this.publishAt || "").trim();
-      const scheduledAtMs = this.scheduledPublish
-        ? moment(scheduledAtText, "YYYY-MM-DD HH:mm:ss", true).valueOf()
-        : null;
       const scheduleError = this.validatePlatformSchedules(platforms, isDraftMode);
       if (scheduleError) return this.$message.warning(scheduleError);
       let submitted = 0;
       let draftSubmitted = 0;
       let scheduledSubmitted = 0;
+      const failedAccounts = [];
 
       platforms.sort((a, b) => {
         if (a.pt.includes("视频号")) return -1;
@@ -2200,10 +2277,8 @@ export default {
         return 0;
       });
 
-      const scheduledWriteTasks = [];
-      for (let p of platforms) {
+      for (const p of platforms) {
         const partition = buildAccountPartitionOf(p, p.pt);
-        const taskId = Date.now() + Math.random();
         const shouldShow = this.thisShow;
         const shouldCloseWindowAfterPublish = shouldShow
           ? this.closeWindow
@@ -2211,67 +2286,8 @@ export default {
         const video = this.buildPlatformVideoPayload(p, baseVideo);
         const effectiveMode = resolveEffectivePublishMode(isDraftMode, p);
         const schedule = this.scheduleForPlatform(p, isDraftMode);
-        if (schedule.mode === "local") {
-          scheduledWriteTasks.push(
-            dataRequest({
-              type: "add",
-              fileName: "pushData",
-              item: {
-                bookName: video.bookName,
-                textOtherName: video.data.textOtherName,
-                textType: video.textType,
-                pt: p.pt,
-                selectedFile,
-                bt: video.data.bt1,
-                title: video.data.title,
-                description: video.data.description,
-                shortTitle: video.data.shortTitle,
-                tags: video.data.tags,
-                bt2: video.data.bt2,
-                bt2Filled: video.data.bt2Filled,
-                bdText: video.data.bdText,
-                bq: video.data.bq,
-                creativeStatement: video.data.creativeStatement,
-                noDownload: video.data.noDownload === true,
-                collection: video.data.collection || "",
-                publishOptions: video.publishOptions,
-                coverPath: video.data.coverPath || "",
-                horizontalCoverPath: video.data.horizontalCoverPath || "",
-                filePath: this.localFilePath,
-                useragent: this.ptConfig[p.pt].useragent,
-                phone: p.phone,
-                group: p.group,
-                accountName: p.accountName,
-                accountKey: p.accountKey,
-                partition,
-                url: this.ptConfig[p.pt].listIndex,
-                uploadUrl: this.ptConfig[p.pt].upload,
-                date: currentDate,
-                scheduledTask: true,
-                scheduledPublishAt: scheduledAtMs,
-                scheduledPublishAtText: scheduledAtText,
-                useRealBrowser: Boolean(p.useRealBrowser),
-                publishAttemptCount: 1,
-                republishCount: 0,
-                publishSuccessCount: 0,
-                publishFailCount: 0,
-                publishMode: effectiveMode.publishMode,
-                publishToDraft: effectiveMode.publishToDraft,
-                publishStatus: "scheduled",
-                lastPublishMessage: "等待定时发布",
-                lastPublishAt: Date.now(),
-              },
-            })
-          );
-          submitted++;
-          scheduledSubmitted++;
-          continue;
-        }
-        // 用 JSON 兜底序列化，去掉 Vue 响应式代理 / 不可克隆对象，
-        // 避免 Electron IPC 抛 "object could not be cloned" 导致页面会话提前关闭。
         const publishPayload = applyXhsConservativePublishOptions({
           ...p,
-          taskId,
           ...video,
           ...schedule.fields,
           textOtherName: video.data.textOtherName,
@@ -2286,130 +2302,41 @@ export default {
           filePath: this.localFilePath,
           date: currentDate,
         });
-        if (schedule.mode !== "native") ipcRenderer.send(
-          "puppeteerFile", JSON.parse(JSON.stringify(publishPayload))
-        );
-
-        const republishRecord = this.findRepublishRecord(p.pt, p);
-        let recordWrite;
-        if (republishRecord && republishRecord.id && republishRecord.date) {
-          const oldAttempt = Number(republishRecord.publishAttemptCount) || 1;
-          let oldRepublish = Number(republishRecord.republishCount);
-          if (!Number.isFinite(oldRepublish) || oldRepublish < 0) {
-            oldRepublish = Math.max(0, oldAttempt - 1);
-          }
-          recordWrite = dataRequest({
-            type: "update",
-            fileName: "pushData",
-            item: {
-              id: republishRecord.id,
-              date: republishRecord.date,
-              bookName: video.bookName,
-              textOtherName: video.data.textOtherName,
-              selectedFile,
-              bt: video.data.bt1,
-              title: video.data.title,
-              description: video.data.description,
-              shortTitle: video.data.shortTitle,
-              tags: video.data.tags,
-              bt2: video.data.bt2,
-              bt2Filled: video.data.bt2Filled,
-              bdText: video.data.bdText,
-              bq: video.data.bq,
-              creativeStatement: video.data.creativeStatement,
-              noDownload: video.data.noDownload === true,
-              collection: video.data.collection || "",
-              publishOptions: video.publishOptions,
-              ...schedule.fields,
-              coverPath: video.data.coverPath || "",
-              horizontalCoverPath: video.data.horizontalCoverPath || "",
-              filePath: this.localFilePath,
-              publishAttemptCount: oldAttempt + 1,
-              republishCount: oldRepublish + 1,
-              publishMode: effectiveMode.publishMode,
-              publishToDraft: effectiveMode.publishToDraft,
-              publishStatus: effectiveMode.publishToDraft
-                ? "drafting"
-                : "publishing",
-              lastPublishMessage: effectiveMode.publishToDraft
-                ? "等待保存草稿结果"
-                : "等待发布结果",
-              lastPublishAt: Date.now(),
-            },
-          });
-        } else {
-          recordWrite = dataRequest({
-            type: "add",
-            fileName: "pushData",
-            item: {
-              bookName: video.bookName,
-              textOtherName: video.data.textOtherName,
-              textType: video.textType,
-              pt: p.pt,
-              selectedFile,
-              bt: video.data.bt1,
-              title: video.data.title,
-              description: video.data.description,
-              shortTitle: video.data.shortTitle,
-              tags: video.data.tags,
-              bt2: video.data.bt2,
-              bt2Filled: video.data.bt2Filled,
-              bdText: video.data.bdText,
-              bq: video.data.bq,
-              creativeStatement: video.data.creativeStatement,
-              noDownload: video.data.noDownload === true,
-              collection: video.data.collection || "",
-              publishOptions: video.publishOptions,
-              ...schedule.fields,
-              coverPath: video.data.coverPath || "",
-              horizontalCoverPath: video.data.horizontalCoverPath || "",
-              filePath: this.localFilePath,
-              useragent: this.ptConfig[p.pt].useragent,
-              phone: p.phone,
-              group: p.group,
-              accountName: p.accountName,
-              accountKey: p.accountKey,
-              partition,
-              url: this.ptConfig[p.pt].listIndex,
-              date: currentDate,
-              useRealBrowser: Boolean(p.useRealBrowser),
-              publishMode: effectiveMode.publishMode,
-              publishToDraft: effectiveMode.publishToDraft,
-              publishAttemptCount: 1,
-              republishCount: 0,
-              publishSuccessCount: 0,
-              publishFailCount: 0,
-              publishStatus: effectiveMode.publishToDraft
-                ? "drafting"
-                : "publishing",
-              lastPublishMessage: effectiveMode.publishToDraft
-                ? "等待保存草稿结果"
-                : "等待发布结果",
-              lastPublishAt: Date.now(),
-            },
-          });
+        const record = buildVideoPublishRecord(publishPayload, currentDate);
+        const previous = schedule.mode === "local"
+          ? null
+          : this.findRepublishRecord(p.pt, p);
+        const accepted = await submitPublishTask({
+          record,
+          previous,
+          payload: publishPayload,
+        }, dataRequest, ipcRenderer);
+        if (!accepted) {
+          failedAccounts.push(p);
+          continue;
         }
-
-        if (schedule.mode === "native") {
-          const saved = await recordWrite;
-          if (!saved || !saved.success) {
-            this.$message.error("原生排期历史记录写入失败，已停止上传");
-            continue;
-          }
-          ipcRenderer.send("puppeteerFile", JSON.parse(JSON.stringify(publishPayload)));
+        submitted++;
+        if (schedule.mode === "local") {
+          scheduledSubmitted++;
+          continue;
         }
         if (isXhsPlatform(p.pt)) {
           await sleep(getXhsPlatformStaggerDelayMs());
         } else if (p.pt === "视频号") {
           await sleep(4000);
         }
-        submitted++;
         if (effectiveMode.publishToDraft) draftSubmitted++;
       }
 
-      if (this.scheduledPublish && !isDraftMode) {
-        await Promise.all(scheduledWriteTasks);
+      if (scheduledSubmitted) {
         ipcRenderer.send("scheduledPublish:refresh");
+      }
+      if (failedAccounts.length) {
+        this.retainFailedAccounts(failedAccounts);
+        this.$message.error(
+          `已提交 ${submitted} 个平台任务，另有 ${failedAccounts.length} 个未确认。请核对发布历史后重试`
+        );
+        return;
       }
       if (submitted === 0) {
         this.$message.warning("没有提交新的发布任务");
@@ -2424,67 +2351,75 @@ export default {
       this.$message.success(successMessage);
       this.attrsVisible = false;
       this.platformVisible = false;
-      this.resetState();
       this.$emit("published");
     },
 
     openDirectory() {
-      this.dirPath = "";
-      this.dirXlsxRows = [];
-      this.dirXlsxError = "";
-      this.resetPlatformVideoLinks();
-      this.scheduledPublish = false;
-      this.preferNativeSchedule = false;
-      this.publishAt = "";
+      if (this.publishing) return;
+      this.startEditor();
       this.dirPublishVisible = true;
     },
 
-    handleDirPublishClose() {
-      this.dirPath = "";
-      this.dirXlsxRows = [];
-      this.dirXlsxError = "";
-    },
-
     async chooseBatchDir() {
-      const result = await ipcRenderer.invoke("dialog:openBatchDir");
-      if (result) {
-        this.dirPath = result;
-      }
+      const result = await this.chooseFile("dialog:openBatchDir");
+      if (!result || !this.dirPublishVisible) return;
+      this.dirPath = result;
+      await this.checkDirectory();
     },
 
     async chooseBatchXlsx() {
-      const result = await ipcRenderer.invoke("dialog:openBatchXlsx");
-      if (!result) return;
+      const result = await this.chooseFile("dialog:openBatchXlsx");
+      if (!result || !this.dirPublishVisible) return;
       if (result.error) {
-        this.dirXlsxError = "xlsx 解析失败: " + result.error;
+        this.dirXlsxError = "xlsx 解析失败：" + result.error;
         this.dirXlsxRows = [];
+        this.dirChecks = [];
         return;
       }
       this.dirXlsxError = "";
       this.dirXlsxRows = result;
+      await this.checkDirectory();
     },
 
     async downloadBatchTemplate() {
-      const result = await ipcRenderer.invoke("dialog:downloadBatchTemplate");
-      if (result && result.ok) {
-        this.$message.success("模版已下载到: " + result.path);
+      const result = await this.chooseFile("dialog:downloadBatchTemplate");
+      if (!result) return;
+      if (result.ok) {
+        this.$message.success("模板已下载到 " + result.path);
       } else {
-        this.$message.error(
-          "模版下载失败: " +
-            (result && result.error ? result.error : "未知错误")
-        );
+        this.$message.error("模板下载失败：" + (result.error || "未知错误"));
       }
     },
 
-    dirFileExists(fileName) {
-      // We can only check existence via the path we have; actual fs check is main-process side.
-      // For display purposes: just show true if dirPath is set (we trust the user).
-      // A proper check would require another IPC call which is overkill for a preview indicator.
-      // Simple heuristic: always show checkmark if dirPath is set, since we can't do fs from renderer.
-      return !!this.dirPath;
+    async checkDirectory() {
+      if (!this.dirPath || !this.dirXlsxRows.length || this.dirChecking) return false;
+      const editor = this.editorId;
+      this.dirChecking = true;
+      this.dirChecks = [];
+      this.dirXlsxError = "";
+      try {
+        // 按声明行匹配，允许同一视频在不同行使用不同封面。
+        const response = await ipcRenderer.invoke("resolveBatchFiles", {
+          dirPath: this.dirPath,
+          fileNames: this.dirXlsxRows.map((row) => row.fileName),
+          coverPaths: this.dirXlsxRows.map((row) => row.coverPath),
+        });
+        if (editor !== this.editorId || !this.dirPublishVisible) return false;
+        if (!response?.ok || response.results?.length !== this.dirXlsxRows.length) {
+          throw new Error(response?.error || "文件校验结果不完整，请重试");
+        }
+        this.dirChecks = response.results;
+        return true;
+      } catch (error) {
+        if (editor === this.editorId) this.dirXlsxError = `校验失败：${error.message}`;
+        return false;
+      } finally {
+        if (editor === this.editorId) this.dirChecking = false;
+      }
     },
 
     async onDirPublishNext() {
+      if (!this.dirPublishVisible || this.dirChecking || this.choosingFile) return;
       if (!this.dirPath) {
         this.$message.warning("请先选择目录");
         return;
@@ -2498,106 +2433,24 @@ export default {
         this.$message.warning(publishAtError);
         return;
       }
-      // Filter rows to only those with a fileName
-      const filteredRows = this.dirXlsxRows.filter(
-        (r) => r.fileName && r.fileName.trim()
-      );
-      if (!filteredRows.length) {
-        this.$message.warning("xlsx 中没有有效的文件名行");
+      // 再检查一次，覆盖预览后在资源管理器中修正、移动或删除文件的情况。
+      if (!(await this.checkDirectory())) return;
+      const invalid = this.dirPreviewRows.find((row) => row.fileError);
+      if (invalid) {
+        this.$message.error(`${invalid.fileName}：${invalid.fileError}`);
         return;
       }
-
-      // 用 main 进程对每个 fileName 做："文件存在性 + 后缀自动补全 + 大小写匹配"
-      // 任意一条匹配不到都直接阻断，避免发布时拿着不存在的 filePath 卡死。
-      const resolveRes = await ipcRenderer.invoke("resolveBatchFiles", {
-        dirPath: this.dirPath,
-        fileNames: filteredRows.map((r) => r.fileName),
-      });
-      if (!resolveRes || resolveRes.error) {
-        this.$message.error(
-          "校验文件失败: " + ((resolveRes && resolveRes.error) || "未知错误")
-        );
-        return;
-      }
-      const missing = resolveRes.results.filter((r) => !r.exists);
-      if (missing.length) {
-        this.$message.error(
-          `以下文件在目录中不存在（前 5 个）: ${missing
-            .slice(0, 5)
-            .map((m) => m.fileName)
-            .join("、")}${
-            missing.length > 5 ? ` 等共 ${missing.length} 个` : ""
-          }`
-        );
-        return;
-      }
-      // 把解析后的完整 filePath 回填到 dirBatchFiles，submitDirBatchPublish 不再做 path.join。
-      const pathToByName = new Map(
-        resolveRes.results.map((r) => [r.fileName, r])
-      );
-
-      // 封面解析：绝对路径直接用；相对路径相对视频目录。无效路径直接阻断，
-      // 与 resolveBatchFiles「任何一条匹配不到都不发」同一策略。
-      const fs = require("fs");
-      const nodePath = require("path");
-      const coverErrors = [];
-      const coverResolvedByRow = new Map();
-      filteredRows.forEach((row) => {
-        const raw = String(row.coverPath || "").trim();
-        if (!raw) return;
-        const abs = nodePath.isAbsolute(raw)
-          ? raw
-          : nodePath.join(this.dirPath, raw);
-        let ok = false;
-        try {
-          ok = fs.statSync(abs).isFile();
-        } catch (_) {
-          ok = false;
-        }
-        if (!ok) {
-          coverErrors.push(`${row.fileName}: ${abs}`);
-          return;
-        }
-        coverResolvedByRow.set(row.fileName, abs);
-      });
-      if (coverErrors.length) {
-        this.$message.error(
-          `封面文件不存在（前 5 个）: ${coverErrors.slice(0, 5).join("；")}${
-            coverErrors.length > 5 ? ` 等共 ${coverErrors.length} 个` : ""
-          }`
-        );
-        return;
-      }
-
-      this.dirBatchFiles = filteredRows.map((row) => {
-        const resolved = pathToByName.get(row.fileName);
-        return {
-          ...row,
-          fileName: resolved
-            ? resolved.matchedFileName || row.fileName
-            : row.fileName,
-          resolvedPath: resolved ? resolved.resolvedPath : "",
-          coverResolved: coverResolvedByRow.get(row.fileName) || "",
-        };
-      });
-
-      this.dirPublishVisible = false;
-      this.loadAccounts();
-      this.platformVisible = true;
-      this.$nextTick(() => {
-        this.resetPlatformStatementState();
-        this.initPlatformStatementsForLeaves(this.getAllPlatformLeafNodes());
-        if (this.$refs.tree) {
-          this.$refs.tree.setCheckedKeys([]);
-        }
-        this.onTreeCheck();
-      });
+      this.dirBatchFiles = this.dirPreviewRows.map((row) => ({
+        ...row,
+        fileName: row.matchedFileName || row.fileName,
+      }));
+      this.showAccounts();
     },
 
     async submitDirBatchPublish(mode = "publish") {
       const isDraftMode = mode === "draft";
       const checked = this.$refs.tree.getCheckedNodes(true);
-      const platforms = checked.filter((item) => item.url);
+      const platforms = uniquePublishAccounts(checked.filter((item) => item.url));
       if (platforms.length === 0) {
         this.$message.warning("请至少选择一个平台");
         return;
@@ -2645,10 +2498,6 @@ export default {
       }
 
       const currentDate = moment().format("YYYY-MM-DD");
-      const scheduledAtText = String(this.publishAt || "").trim();
-      const scheduledAtMs = this.scheduledPublish
-        ? moment(scheduledAtText, "YYYY-MM-DD HH:mm:ss", true).valueOf()
-        : null;
       const scheduleError = this.validatePlatformSchedules(platforms, isDraftMode);
       if (scheduleError) return this.$message.warning(scheduleError);
 
@@ -2656,9 +2505,10 @@ export default {
       let submitted = 0;
       let draftSubmitted = 0;
       let scheduledSubmitted = 0;
-      const scheduledWriteTasks = [];
+      let failedCount = 0;
+      const failedAccounts = [];
 
-      for (const fileRow of this.dirBatchFiles) {
+      for (const [rowIndex, fileRow] of this.dirBatchFiles.entries()) {
         // 优先使用 onDirPublishNext 里 IPC 解析好的真实路径（已做存在性 + 后缀补全）。
         // 兜底：老入口或刷新后 resolvedPath 丢失时，回退到 dirPath + fileName 拼接。
         const filePath =
@@ -2700,7 +2550,8 @@ export default {
 
         for (const p of platforms) {
           const partition = buildAccountPartitionOf(p, p.pt);
-          const taskId = Date.now() + Math.random();
+          const taskKey = JSON.stringify([p.pt, partition, rowIndex, filePath]);
+          if (this.dirSubmittedTaskKeys.includes(taskKey)) continue;
           const shouldShow = this.thisShow;
           const shouldCloseWindowAfterPublish = shouldShow
             ? this.closeWindow
@@ -2729,69 +2580,9 @@ export default {
             p.pt
           );
 
-          if (schedule.mode === "local") {
-            scheduledWriteTasks.push(
-              dataRequest({
-                type: "add",
-                fileName: "pushData",
-                item: {
-                  bookName,
-                  textOtherName,
-                  textType: "local",
-                  pt: p.pt,
-                  selectedFile,
-                  bt: metadata.title,
-                  title: metadata.title,
-                  description: metadata.description,
-                  shortTitle: metadata.shortTitle,
-                  tags: metadata.tags,
-                  ...metadata.legacy,
-                  bq,
-                  creativeStatement,
-                  coverPath: fileRow.coverResolved || "",
-                  noDownload: this.form.noDownload === true,
-                  collection: String(this.form.collection || "").trim(),
-                  filePath,
-                  useragent: this.ptConfig[p.pt].useragent,
-                  phone: p.phone,
-                  group: p.group,
-                  accountName: p.accountName,
-                  accountKey: p.accountKey,
-              group: p.group,
-              accountName: p.accountName,
-              accountKey: p.accountKey,
-                group: p.group,
-                accountName: p.accountName,
-                accountKey: p.accountKey,
-                  partition,
-                  url: this.ptConfig[p.pt].listIndex,
-                  uploadUrl: this.ptConfig[p.pt].upload,
-                  date: currentDate,
-                  scheduledTask: true,
-                  scheduledPublishAt: scheduledAtMs,
-                  scheduledPublishAtText: scheduledAtText,
-                  useRealBrowser: Boolean(p.useRealBrowser),
-                  publishMode: effectiveMode.publishMode,
-                  publishToDraft: effectiveMode.publishToDraft,
-                  publishAttemptCount: 1,
-                  republishCount: 0,
-                  publishSuccessCount: 0,
-                  publishFailCount: 0,
-                  publishStatus: "scheduled",
-                  lastPublishMessage: "等待定时发布",
-                  lastPublishAt: Date.now(),
-                },
-              })
-            );
-            submitted++;
-            scheduledSubmitted++;
-            continue;
-          }
-
           const publishPayload = applyXhsConservativePublishOptions({
             ...p,
             ...schedule.fields,
-            taskId,
             bookName,
             textType: "local",
             data: {
@@ -2819,69 +2610,22 @@ export default {
             filePath,
             date: currentDate,
           });
-          if (schedule.mode !== "native") ipcRenderer.send(
-            "puppeteerFile", JSON.parse(JSON.stringify(publishPayload))
-          );
-
-          const recordWrite = dataRequest({
-            type: "add",
-            fileName: "pushData",
-            item: {
-              bookName,
-              textOtherName,
-              textType: "local",
-              pt: p.pt,
-              selectedFile,
-              bt: metadata.title,
-              title: metadata.title,
-              description: metadata.description,
-              shortTitle: metadata.shortTitle,
-              tags: metadata.tags,
-              ...metadata.legacy,
-              bq,
-              creativeStatement,
-              coverPath: fileRow.coverResolved || "",
-              noDownload: this.form.noDownload === true,
-              collection: String(this.form.collection || "").trim(),
-              filePath,
-              useragent: this.ptConfig[p.pt].useragent,
-              phone: p.phone,
-              group: p.group,
-              accountName: p.accountName,
-              accountKey: p.accountKey,
-              partition,
-              url: this.ptConfig[p.pt].listIndex,
-              uploadUrl: this.ptConfig[p.pt].upload,
-              date: currentDate,
-              useRealBrowser: Boolean(p.useRealBrowser),
-              ...schedule.fields,
-              publishMode: effectiveMode.publishMode,
-              publishToDraft: effectiveMode.publishToDraft,
-              // 重发开始即清掉上次失败截图，避免显示的是上一轮的旧画面
-              failScreenshot: "",
-              publishAttemptCount: 1,
-              republishCount: 0,
-              publishSuccessCount: 0,
-              publishFailCount: 0,
-              publishStatus: effectiveMode.publishToDraft
-                ? "drafting"
-                : "publishing",
-              lastPublishMessage: effectiveMode.publishToDraft
-                ? "等待保存草稿结果"
-                : "等待发布结果",
-              lastPublishAt: Date.now(),
-            },
-          });
-
-          if (schedule.mode === "native") {
-            const saved = await recordWrite;
-            if (!saved || !saved.success) {
-              this.$message.error("原生排期历史记录写入失败，已停止上传");
-              continue;
-            }
-            ipcRenderer.send("puppeteerFile", JSON.parse(JSON.stringify(publishPayload)));
+          const record = buildVideoPublishRecord(publishPayload, currentDate);
+          const accepted = await submitPublishTask({
+            record,
+            payload: publishPayload,
+          }, dataRequest, ipcRenderer);
+          if (!accepted) {
+            failedAccounts.push(p);
+            failedCount++;
+            continue;
           }
+          this.dirSubmittedTaskKeys.push(taskKey);
           submitted++;
+          if (schedule.mode === "local") {
+            scheduledSubmitted++;
+            continue;
+          }
           if (isXhsPlatform(p.pt)) {
             await sleep(getXhsPlatformStaggerDelayMs());
           } else if (p.pt === "视频号") {
@@ -2891,9 +2635,15 @@ export default {
         }
       }
 
-      if (this.scheduledPublish && !isDraftMode) {
-        await Promise.all(scheduledWriteTasks);
+      if (scheduledSubmitted) {
         ipcRenderer.send("scheduledPublish:refresh");
+      }
+      if (failedCount) {
+        this.retainFailedAccounts(failedAccounts);
+        this.$message.error(
+          `已提交 ${submitted} 个目录任务，另有 ${failedCount} 个未确认。请核对发布历史后重试`
+        );
+        return;
       }
 
       if (submitted === 0) {
@@ -2910,6 +2660,7 @@ export default {
       this.attrsVisible = false;
       this.platformVisible = false;
       this.dirBatchFiles = [];
+      this.dirSubmittedTaskKeys = [];
       this.dirPath = "";
       this.dirXlsxRows = [];
       this.$emit("published");
@@ -2918,6 +2669,7 @@ export default {
 };
 </script>
 
+<style src="./publishDialog.css"></style>
 <style scoped>
 .ai-field-row {
   display: flex;
@@ -2935,24 +2687,27 @@ export default {
   margin-bottom: 16px;
 }
 .file-thumb {
-  flex: 0 0 112px;
-  width: 112px;
-  height: 112px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #fafafa;
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg);
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
-.file-thumb:hover {
-  border-color: #409eff;
+.file-thumb:hover,
+.file-thumb:focus-visible {
+  border-color: var(--acc);
+  outline-color: var(--acc);
 }
 .file-thumb i {
-  font-size: 48px;
-  color: #c0c4cc;
+  font-size: 36px;
+  color: var(--text-2);
 }
 .file-thumb-image {
   width: 100%;
@@ -2965,13 +2720,13 @@ export default {
 }
 .file-name {
   font-size: 14px;
-  color: #303133;
+  color: var(--text);
   word-break: break-all;
 }
 .file-tip {
   margin-top: 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--text-2);
 }
 .file-actions {
   margin-top: 4px;
@@ -2988,20 +2743,57 @@ export default {
 }
 .cover-name {
   font-size: 13px;
-  color: #606266;
-  max-width: 420px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 .meta-form {
+  min-width: 0;
   margin-bottom: 8px;
+}
+@media (min-width: 1100px) {
+  .video-editor :deep(.el-dialog__body) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 30%);
+    align-items: start;
+    column-gap: 28px;
+  }
+  .meta-form {
+    grid-area: 1 / 1;
+  }
+  .file-field-row {
+    grid-area: 1 / 2;
+    position: sticky;
+    top: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .file-thumb {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    flex: none;
+  }
+}
+.directory-row {
+  margin-bottom: 16px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.confirm-content {
+  margin: 0 0 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 .bt2-tip {
   margin: 8px 0 0;
   font-size: 12px;
   line-height: 1.5;
-  color: #909399;
+  color: var(--text-2);
 }
 .video-form {
   margin-bottom: 16px;
@@ -3102,9 +2894,6 @@ export default {
 .login-ok {
   padding-left: 10px;
   cursor: pointer;
-}
-:deep(.el-dialog__body) {
-  padding-top: 10px;
 }
 :deep(.el-tree-node__content) {
   height: auto;

@@ -64,6 +64,7 @@ export function normalizeActivityEvent(event) {
     key,
     kind: event.kind === "started" ? "started" : "done",
     recordId: event.recordId != null ? event.recordId : null,
+    recordDate: String(event.recordDate || ""),
     taskId: event.taskId != null ? event.taskId : null,
     pt: String(event.pt || ""),
     title: String(event.title || ""),
@@ -86,9 +87,15 @@ export function applyActivityEvent(list, event) {
   const prev = Array.isArray(list) ? list : [];
   const idx = prev.findIndex((t) => t.key === item.key);
   if (idx < 0) {
-    return [...prev, { ...item, startedAt: item.kind === "started" ? item.at : item.at }];
+    return [...prev, { ...item, startedAt: item.at }];
   }
   const old = prev[idx];
+  // 启动时拉取的缓冲可能晚于实时事件。重发沿用 recordId，但有独立的 taskId。
+  if (item.at < old.at) return prev;
+  if (item.taskId != null && old.taskId != null) {
+    if (old.taskId === item.taskId && old.kind === "done" && old.status !== "scheduled") return prev;
+    if (old.taskId !== item.taskId && item.kind === "done" && old.kind === "started") return prev;
+  }
   const merged = {
     ...old,
     ...item,
@@ -98,6 +105,7 @@ export function applyActivityEvent(list, event) {
     pt: item.pt || old.pt,
     phone: item.phone || old.phone,
     recordId: item.recordId != null ? item.recordId : old.recordId,
+    recordDate: item.recordDate || old.recordDate,
     taskId: item.taskId != null ? item.taskId : old.taskId,
   };
   const next = prev.slice();

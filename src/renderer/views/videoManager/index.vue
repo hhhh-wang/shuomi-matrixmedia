@@ -10,7 +10,7 @@
         <el-radio-button label="article">文章管理</el-radio-button>
       </el-radio-group>
       <p class="page-desc">
-        {{ managementKind === "article" ? "导入头条文档或发布掘金文章，查看文章发布记录" : "选择视频或目录发布，也可将视频拖到本页；查看本地发布记录与审核状态" }}
+        {{ managementKind === "article" ? "编辑掘金、百家号文章或导入头条文档" : "可将视频文件拖到本页开始编辑" }}
       </p>
     </div>
 
@@ -27,6 +27,7 @@
           <el-button v-if="managementKind === 'article'" type="success" @click="openArticlePublish"
             >发布文章</el-button
           >
+          <el-button plain icon="el-icon-download" @click="openCanvasPicker()">从硕米TV导入</el-button>
         </div>
         <div class="toolbar-right">
           <el-button plain :loading="exportingHistory" @click="exportHistory"
@@ -46,8 +47,17 @@
       </div>
     </div>
 
-    <LocalVideoPublish ref="localPublishRef" @published="loadRecords" />
-    <LocalArticlePublish ref="articlePublishRef" @published="loadRecords" />
+    <LocalVideoPublish
+      ref="localPublishRef"
+      @select-canvas-image="openCanvasPicker('video-cover')"
+      @published="loadRecords"
+    />
+    <LocalArticlePublish
+      ref="articlePublishRef"
+      @select-canvas-image="openCanvasPicker('article-' + $event)"
+      @published="loadRecords"
+    />
+    <CanvasAssetPicker ref="canvasPicker" :apply-asset="applyCanvasAsset" />
 
     <div class="info-box">
       <template v-for="(item, index) in visibleRecordGroups">
@@ -70,6 +80,10 @@
                   v-for="(sub, si) in scope.row.showAlltype"
                   :key="si"
                   class="progress-row"
+                  role="group"
+                  tabindex="0"
+                  :data-publish-record-id="sub.id"
+                  :data-publish-record-date="sub.date || index"
                 >
                   <span class="pt-name" :title="accountDisplayLabel(sub)">{{
                     accountDisplayLabel(sub)
@@ -165,7 +179,7 @@
                   type="warning"
                   size="mini"
                   class="mb8"
-                  @click="handleRepublish(scope.row)"
+                  @click="handleRepublish(scope.row, $event.currentTarget)"
                 >
                   重新发布
                 </el-button>
@@ -230,6 +244,7 @@ import ptConfig from "@/utils/configUrl";
 import openLoginWindow from "@/utils/openLoginWindow";
 import LocalVideoPublish from "@/components/LocalVideoPublish.vue";
 import LocalArticlePublish from "@/components/LocalArticlePublish.vue";
+import CanvasAssetPicker from "@/components/canvas/CanvasAssetPicker.vue";
 import { normalizeVideoRecordMetadata } from "../../../shared/videoMetadata.js";
 import {
   accountDisplayLabel,
@@ -249,6 +264,7 @@ export default {
   components: {
     LocalVideoPublish,
     LocalArticlePublish,
+    CanvasAssetPicker,
   },
   data() {
     return {
@@ -287,16 +303,21 @@ export default {
       if (handler) {
         handler(data);
         this.taskHandlers.delete(taskId);
+      } else if (data?.historyPersisted) {
+        this.loadRecords();
       } else {
         this.syncPublishProgress(data);
       }
       this.refreshActivePublishWindows();
     };
     ipcRenderer.on("puppeteerFile-done", this._onPuppeteerDone);
+    this._onScheduledPublishRecordChanged = () => this.loadRecords();
+    ipcRenderer.on("scheduledPublish:record-changed", this._onScheduledPublishRecordChanged);
     this.startActiveWindowPolling();
   },
   beforeDestroy() {
     ipcRenderer.removeListener("puppeteerFile-done", this._onPuppeteerDone);
+    ipcRenderer.removeListener("scheduledPublish:record-changed", this._onScheduledPublishRecordChanged);
     this.stopActiveWindowPolling();
   },
   activated() {
@@ -645,34 +666,54 @@ export default {
     canRepublish(row) {
       return row && (row.textType === "local" || row.textType === "article");
     },
-    async handleRepublish(row) {
+    async handleRepublish(row, returnFocus = document.activeElement) {
+      if (this._openingRepublish) return;
+      this._openingRepublish = true;
+      try {
+        const opened = await this.openHistoryEditor(row, returnFocus);
+        if (!opened && returnFocus?.isConnected) returnFocus.focus();
+      } catch (error) {
+        this.$message.error(error.message || "无法打开历史记录，请重试");
+        if (returnFocus?.isConnected) returnFocus.focus();
+      } finally {
+        this._openingRepublish = false;
+      }
+    },
+    async openHistoryEditor(row, returnFocus) {
       const details = (row && row.showAlltype) || [];
       if (!details.length) {
         this.$message.warning("当前记录没有可重发的平台");
         return;
       }
+      const records = details.map((record) => {
+        const target = {
+          id: record.id,
+          date: record.date,
+          pt: record.pt,
+          phone: record.phone,
+          group: recordGroupOf(record),
+          partition: record.partition,
+          accountKey: recordAccountKeyOf(record),
+          failed: this.isPublishFailed(record),
+          publishAttemptCount: Number(record.publishAttemptCount) || 1,
+          republishCount: Number(record.republishCount),
+        };
+        if (row.textType === "article") return target;
+        const metadata = normalizeVideoRecordMetadata(record);
+        return {
+          ...target,
+          description: metadata.description,
+          shortTitle: metadata.shortTitle,
+          tags: metadata.tags,
+        };
+      });
+      const failedTargets = records.filter((record) => record.failed);
       if (row.textType === "article") {
         const sample = details[0] || {};
-        // 新分组模型：重发目标按 partition / accountKey 标识（同分组同平台
-        // 多账号时 phone 前缀不再唯一）
-        const failedTargets = details.filter(this.isPublishFailed).map((v) => ({
-          pt: v.pt,
-          phone: v.phone,
-          partition: v.partition,
-          accountKey: recordAccountKeyOf(v),
-        }));
         const ok = this.$refs.articlePublishRef.openRepublish({
+          returnFocus,
           sample,
-          records: details.map((v) => ({
-            id: v.id,
-            date: v.date,
-            pt: v.pt,
-            phone: v.phone,
-            partition: v.partition,
-            accountKey: recordAccountKeyOf(v),
-            publishAttemptCount: Number(v.publishAttemptCount) || 1,
-            republishCount: Number(v.republishCount),
-          })),
+          records,
           failedTargets,
         });
         if (!ok) return;
@@ -681,7 +722,7 @@ export default {
             "未检测到失败平台，已打开发布弹窗，请手动勾选需要重发的平台。"
           );
         }
-        return;
+        return true;
       }
       let filePath = details.map((v) => v && v.filePath).find(Boolean);
       const remoteFileUrl = details
@@ -689,6 +730,7 @@ export default {
         .find(Boolean);
       const localFileExists =
         filePath && (await ipcRenderer.invoke("fs:existsSync", filePath));
+      if (returnFocus && !returnFocus.isConnected) return;
       if (!filePath || (!localFileExists && !remoteFileUrl)) {
         if (!localFileExists && filePath) {
           this.$message.info("本地视频文件已不存在，请重新选择视频文件。");
@@ -770,28 +812,13 @@ export default {
         }
       }
 
+      if (returnFocus && !returnFocus.isConnected) return;
       const sample = details[0] || {};
-      const normalizedDetails = details.map((record) => ({
-        record,
-        metadata: normalizeVideoRecordMetadata(record),
-      }));
-      const description =
-        normalizedDetails
-          .map((item) => item.metadata.description)
-          .find(Boolean) || "";
-      const shortTitle =
-        normalizedDetails
-          .filter((item) => item.record.pt === "视频号")
-          .map((item) => item.metadata.shortTitle)
-          .find(Boolean) || "";
-      const failedTargets = details.filter(this.isPublishFailed).map((v) => ({
-        pt: v.pt,
-        phone: v.phone,
-        partition: v.partition,
-        accountKey: recordAccountKeyOf(v),
-      }));
+      const description = records.find((item) => item.description)?.description || "";
+      const shortTitle = records.find((item) => item.pt === "视频号" && item.shortTitle)?.shortTitle || "";
 
       const ok = this.$refs.localPublishRef.openRepublish({
+        returnFocus,
         filePath,
         textOtherName: sample.textOtherName || "",
         form: {
@@ -807,19 +834,7 @@ export default {
           noDownload: sample.noDownload === true,
           collection: String(sample.collection || "").trim(),
         },
-        records: normalizedDetails.map(({ record, metadata }) => ({
-          id: record.id,
-          date: record.date,
-          pt: record.pt,
-          phone: record.phone,
-          partition: record.partition,
-          accountKey: recordAccountKeyOf(record),
-          description: metadata.description,
-          shortTitle: metadata.shortTitle,
-          tags: metadata.tags,
-          publishAttemptCount: Number(record.publishAttemptCount) || 1,
-          republishCount: Number(record.republishCount),
-        })),
+        records,
         failedTargets,
       });
       if (!ok) return;
@@ -828,6 +843,7 @@ export default {
           "未检测到失败平台，已打开发布弹窗，请手动勾选需要重发的平台。"
         );
       }
+      return true;
     },
     getFileName(filePath) {
       if (!filePath) return "";
@@ -963,6 +979,22 @@ export default {
     async syncPublishProgress(donePayload) {
       if (!donePayload || !["local", "article"].includes(donePayload.textType))
         return;
+      if (donePayload.recordId != null) {
+        let result;
+        try {
+          result = await ipcRenderer.invoke("publish:record-completion", donePayload);
+        } catch (error) {
+          console.warn("[videoManager] 发布回执写入失败，请核对历史后重试:", error?.message || error);
+        }
+        if (result?.success || result?.conflict) {
+          this.loadRecords();
+          return;
+        }
+        // 新任务都带有 recordId。身份或任务状态不匹配时不能退回旧式无条件写入。
+        console.warn("[videoManager] 发布回执未应用，请刷新历史并核对任务:", result?.message || "记录身份不匹配");
+        this.loadRecords();
+        return;
+      }
       if (donePayload.interrupted && !donePayload.nativeSubmitAttempted) return;
       if (
         !donePayload.pt ||
@@ -1145,12 +1177,29 @@ export default {
     openGitHubStar() {
       window.open("https://github.com/hanliang97/MatrixMedia", "_blank");
     },
+    openCanvasPicker(target) {
+      if (!this._openingRepublish) this.$refs.canvasPicker.open(this.managementKind, target);
+    },
+    applyCanvasAsset(payload) {
+      const { kind, imageTarget, fromEditor, filePath, returnFocus } = payload;
+      const video = kind === "video" || (kind === "image" && imageTarget === "video-cover");
+      const editor = video ? this.$refs.localPublishRef : this.$refs.articlePublishRef;
+      if (fromEditor && !editor.metaVisible) return false;
+      let accepted;
+      if (kind === "image") accepted = editor.applyCanvasImage(imageTarget, filePath, returnFocus);
+      else if (kind === "video") accepted = editor.openCanvasAsset(payload);
+      else if (kind === "text") accepted = editor.openCanvasArticle(payload);
+      if (accepted) this.managementKind = video ? "local" : "article";
+      return accepted;
+    },
     selectVideoFile() {
       // 直接弹发布弹窗，弹窗内拖入区/点击选择视频；不再先弹系统文件框
       this.$refs.localPublishRef.open();
     },
     onDropVideoFile(e) {
-      if (this.managementKind !== "local") return;
+      if (this.managementKind !== "local" || this._openingRepublish || this.$refs.canvasPicker.visible) return;
+      const editor = this.$refs.localPublishRef;
+      if (editor.metaVisible || editor.platformVisible || editor.dirPublishVisible || editor.attrsVisible) return;
       // 拖拽视频文件到页面即可进入发布流程（#72），与「选择视频发布」同入口
       const file =
         (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) ||
@@ -1172,11 +1221,41 @@ export default {
     },
 
     loadRecords() {
-      dataRequest({
+      return dataRequest({
         type: "get",
         fileName: "pushData",
       }).then((r) => {
         this.initDataFiltered(r.data || {});
+        this.$nextTick(() => this.focusActivityRecord());
+      });
+    },
+
+    focusActivityRecord() {
+      const recordId = String(this.$route.query.recordId || "");
+      const recordDate = String(this.$route.query.recordDate || "");
+      if (!recordId) return;
+      const rows = Object.values(this.dataList || {}).flat();
+      let match = null;
+      for (const row of rows) {
+        const detail = (row.showAlltype || []).find((item) =>
+          String(item.id) === recordId &&
+          (!recordDate || String(item.date || "") === recordDate)
+        );
+        if (detail) {
+          match = detail;
+          break;
+        }
+      }
+      if (!match) return;
+      this.managementKind = match.textType;
+      this.$nextTick(() => {
+        const target = Array.from(this.$el.querySelectorAll(".progress-row[data-publish-record-id]"))
+          .find((element) => element.dataset.publishRecordId === recordId &&
+            (!recordDate || element.dataset.publishRecordDate === recordDate));
+        if (!target) return;
+        target.scrollIntoView({ block: "center" });
+        target.focus({ preventScroll: true });
+        this.$router.replace({ path: "/video-manager", query: {} }).catch(() => {});
       });
     },
 

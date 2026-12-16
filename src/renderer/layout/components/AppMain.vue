@@ -3,7 +3,7 @@
     <div class="app-main-viewport">
       <transition name="fade" mode="out-in">
         <keep-alive>
-          <router-view :key="$route.path" />
+          <router-view :key="viewKey($route)" />
         </keep-alive>
       </transition>
     </div>
@@ -11,10 +11,10 @@
 </template>
 
 <script setup>
-import { defineComponent } from "vue";
-defineComponent({
-  name: "AppMain",
-});
+// 删除同平台首个账号后，下一条会复用原路径。缓存必须同时区分记录。
+function viewKey({ path, meta }) {
+  return meta.id == null ? path : JSON.stringify([path, meta.date, meta.id]);
+}
 </script>
 
 <style rel="stylesheet/scss" lang="scss" scoped>

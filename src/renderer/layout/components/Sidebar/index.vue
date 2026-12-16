@@ -5,6 +5,7 @@
       <span class="sidebar-head-tip">
         拖动分组排序
         <el-button
+          ref="renameButton"
           type="text"
           size="mini"
           class="sidebar-rename-btn"
@@ -18,6 +19,10 @@
       width="420px"
       append-to-body
       :close-on-click-modal="false"
+      :show-close="!renaming"
+      :close-on-press-escape="!renaming"
+      @opened="renameInput.focus()"
+      @closed="renameButton && renameButton.$el.focus()"
     >
       <el-form label-width="88px">
         <el-form-item label="选择分组">
@@ -32,6 +37,7 @@
         </el-form-item>
         <el-form-item label="新名称">
           <el-input
+            ref="renameInput"
             v-model="renameNew"
             maxlength="50"
             placeholder="输入新的分组名称"
@@ -43,7 +49,7 @@
         改名只影响分组展示与账号归属，不影响各账号的登录态（登录态按平台账号保存）。
       </p>
       <template #footer>
-        <el-button @click="renameVisible = false">取消</el-button>
+        <el-button :disabled="renaming" @click="renameVisible = false">取消</el-button>
         <el-button type="primary" :loading="renaming" @click="confirmRenameGroup">
           保存
         </el-button>
@@ -51,7 +57,6 @@
     </el-dialog>
     <div class="box-left">
       <draggable
-        v-if="show"
         v-model="visibleRoutes"
         handle=".group-drag-handle"
         :animation="200"
@@ -92,7 +97,6 @@ import { Message } from "element-ui";
 import SidebarItem from "./SidebarItem";
 import router from "@/router";
 import { useAppStore } from "@/store/app";
-import { safeRouteSegment } from "@/utils/safeRouteSegment";
 import { usePermissionStore } from "@/store/permission";
 import dataRequest from "@/utils/dataRequest";
 import {
@@ -103,6 +107,8 @@ import {
 } from "../../../../shared/accountGroupOrder.js";
 import {
   buildCompatPhone,
+  recordAccountKeyOf,
+  recordAccountNameOf,
   recordGroupOf,
 } from "../../../../shared/accountIdentity.js";
 import { resolveRouteModuleKey } from "../../../../shared/routeModuleKey.js";
@@ -116,11 +122,12 @@ const permissionStore = usePermissionStore();
 
 const routes_list = ref([]);
 const visibleRoutes = ref([]);
-const show = ref(true);
 const sorting = ref(false);
 
 // ── 分组重命名（新分组模型：分组只是容器，改名不动登录态） ──
 const renameVisible = ref(false);
+const renameButton = ref(null);
+const renameInput = ref(null);
 const renameOld = ref("");
 const renameNew = ref("");
 const renaming = ref(false);
@@ -145,17 +152,14 @@ const groupOptions = computed(() => {
 });
 
 function openRenameDialog() {
-  // 预选第一个可排序分组；用户可下拉切换
-  renameOld.value =
-    visibleRoutes.value
-      .filter((route) => !(route.meta && route.meta.affix))
-      .map((route) => extractGroupKey(route))
-      .filter(Boolean)[0] || "";
+  const current = recordGroupOf(router.currentRoute.meta);
+  renameOld.value = groupOptions.value.includes(current) ? current : groupOptions.value[0] || "";
   renameNew.value = "";
   renameVisible.value = true;
 }
 
 async function confirmRenameGroup() {
+  if (renaming.value) return;
   const oldName = String(renameOld.value || "").trim();
   const newName = String(renameNew.value || "").trim();
   if (!oldName || !newName) {
@@ -177,53 +181,57 @@ async function confirmRenameGroup() {
       fileName: "account",
       item: { page: 1, pageSize: 10000 },
     });
-    const raw = (res && res.data) || {};
+    if (!res || !res.data || res.success === false) {
+      throw new Error((res && res.message) || "读取分组失败");
+    }
+    const raw = res.data;
     const updates = [];
     for (const dateKey of Object.keys(raw)) {
       for (const row of raw[dateKey] || []) {
-        if (!row || !row.id) continue;
+        if (recordGroupOf(row) === newName) {
+          throw new Error(`分组「${newName}」已存在`);
+        }
         if (recordGroupOf(row) !== oldName) continue;
-        const next = { ...row, group: newName };
-        updates.push({
+        if (row.id == null) throw new Error("该组有账号缺少记录 ID");
+        // 只有 phone 的老记录必须先固化原身份，否则改名会改变登录分区。
+        const accountKey = recordAccountKeyOf(row);
+        const accountName = recordAccountNameOf(row);
+        const original = {
           id: row.id,
-          date: row.date || dateKey,
-          group: newName,
-          // phone 是兼容字段（旧版本/CLI 按 phone 读写），同步重建
-          phone: buildCompatPhone(next),
-        });
+          date: dateKey,
+          phone: row.phone,
+          group: oldName,
+          accountKey,
+          accountName,
+        };
+        const next = { ...original, group: newName };
+        next.phone = buildCompatPhone(next);
+        updates.push({ original, next });
       }
     }
     if (updates.length === 0) {
       Message.error(`未找到分组「${oldName}」下的账号记录`);
       return;
     }
-    for (const item of updates) {
-      const r = await dataRequest({
-        type: "update",
-        fileName: "account",
-        item,
-      });
-      if (r && r.success === false) {
-        throw new Error(r.message || "更新账号记录失败");
+    const changed = [];
+    for (const { original, next } of updates) {
+      const result = await dataRequest({ type: "update", fileName: "account", item: next });
+      if (!result || !result.success) {
+        // 按日期逐条写入，后续任一项失败时还原已写的分组和兼容字段。
+        const restored = await Promise.all(changed.map((item) =>
+          dataRequest({ type: "update", fileName: "account", item })
+        ));
+        if (restored.some((response) => !response || !response.success)) {
+          await permissionStore.GenerateRoutes();
+          throw new Error("部分账号未能恢复，请核对分组列表");
+        }
+        throw new Error((result && result.message) || "更新账号记录失败");
       }
+      changed.push(original);
     }
+    await permissionStore.GenerateRoutes();
     renameVisible.value = false;
     Message.success(`分组已重命名为「${newName}」`);
-    await usePermissionStore().GenerateRoutes();
-    // 当前若停留在旧分组页面，跳到新分组
-    const currentPath = router.currentRoute.path || "";
-    const oldPrefix = `/accountManager/${safeRouteSegment(oldName)}`;
-    if (currentPath.startsWith(oldPrefix)) {
-      const tail = currentPath.slice(oldPrefix.length);
-      router
-        .push(
-          `/accountManager/${safeRouteSegment(newName)}${tail}`.replace(
-            /\/+$/,
-            ""
-          )
-        )
-        .catch(() => {});
-    }
   } catch (e) {
     Message.error("重命名分组失败：" + (e && e.message ? e.message : e));
   } finally {
@@ -281,29 +289,11 @@ const updateRoutes = () => {
 updateRoutes();
 
 watch(
-  () => useAppStore().isRoute,
+  [() => useAppStore().isRoute, () => permissionStore.routers],
   () => {
     if (sorting.value) return;
-    show.value = false;
     updateRoutes();
-    setTimeout(() => {
-      show.value = true;
-    }, 60);
-  },
-  { deep: true }
-);
-
-watch(
-  () => permissionStore.routers,
-  () => {
-    if (sorting.value) return;
-    show.value = false;
-    updateRoutes();
-    setTimeout(() => {
-      show.value = true;
-    }, 60);
-  },
-  { deep: true }
+  }
 );
 
 function onGroupSortStart() {
@@ -352,6 +342,7 @@ async function onGroupSortEnd() {
     console.warn("保存分组排序失败:", e && e.message);
   } finally {
     sorting.value = false;
+    updateRoutes();
   }
 }
 </script>

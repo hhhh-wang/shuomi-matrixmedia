@@ -345,7 +345,12 @@ function matchPatternWithContext(patterns, text, pad = 30) {
  */
 export async function pollDraftVerdict(
   page,
-  { urlBefore, waitMs = PUBLISH_NAVIGATE_WAIT_MS, textBefore = "" } = {}
+  {
+    urlBefore,
+    waitMs = PUBLISH_NAVIGATE_WAIT_MS,
+    textBefore = "",
+    ignoreGenericSuccessSignals = false,
+  } = {}
 ) {
   const deadline = Date.now() + Math.max(waitMs, 0);
   const preExisting = String(textBefore || "");
@@ -376,20 +381,23 @@ export async function pollDraftVerdict(
     if (failed) {
       return { outcome: "failed", evidence: `页面提示「${failed}」` };
     }
-    const saved = matchNewPattern(
-      DRAFT_SUCCESS_PATTERNS,
-      text,
-      preExisting,
-      signals.overlay
-    );
-    if (saved) {
-      return { outcome: "verified", evidence: `页面提示「${saved}」` };
+    if (!ignoreGenericSuccessSignals) {
+      const saved = matchNewPattern(
+        DRAFT_SUCCESS_PATTERNS,
+        text,
+        preExisting,
+        signals.overlay
+      );
+      if (saved) {
+        return { outcome: "verified", evidence: `页面提示「${saved}」` };
+      }
     }
     if (!validationHint) {
       const validation = matchPatternWithContext(DRAFT_VALIDATION_PATTERNS, text);
       if (validation) validationHint = `页面出现校验提示：…${validation}…`;
     }
     if (
+      !ignoreGenericSuccessSignals &&
       urlBefore &&
       urlAfter &&
       normalizeUrl(urlAfter) !== normalizeUrl(urlBefore)
@@ -411,7 +419,9 @@ export async function pollDraftVerdict(
   );
   return {
     outcome: "unverified",
-    evidence: validationHint || "页面未出现保存成功提示，地址也未变化",
+    evidence: validationHint || (ignoreGenericSuccessSignals
+      ? "该平台的存草稿入口无法通过通用页面信号核验"
+      : "页面未出现保存成功提示，地址也未变化"),
   };
 }
 
@@ -468,11 +478,17 @@ export async function replyPublishOutcome({
     // 调用方自带判定（如视频号已跳草稿列表核对）优先，避免其自身跳转污染 URL 证据；
     // 其次沿用「extraPayload.draftVerified === true 即已确认」的约定；否则轮询页面信号
     const preVerified = extraPayload && extraPayload.draftVerified === true;
+    const explicitlyUnverifiable = extraPayload && extraPayload.draftUnverified === true;
     const verdict =
       draftVerdictOverride ||
       (preVerified
         ? { outcome: "verified", evidence: "调用方已通过草稿列表核对到新增草稿" }
-        : await pollDraftVerdict(page, { urlBefore, waitMs, textBefore }));
+        : await pollDraftVerdict(page, {
+            urlBefore,
+            waitMs,
+            textBefore,
+            ignoreGenericSuccessSignals: explicitlyUnverifiable,
+          }));
 
     // 明确失败：抛错走各平台 catch 的失败上报（截图 + status:false，
     // 队列 transport 由此触发重试），CLI 退出码 3
@@ -512,23 +528,35 @@ export async function replyPublishOutcome({
       );
     }
     if (verified) {
+      // 显式平台回查或专用核验优先，必须与不可核验标记互斥。
+      payload.draftUnverified = false;
       payload.draftVerified = true;
       console.log(
         `[publish] ${data.pt || ""} 已确认草稿保存成功（${verdict.evidence}）`
       );
     } else {
-      // 无成功也无失败信号：不再无条件报成功，标记待人工核对。
-      // needsAttention + outcome 由 resolvePublishCompletion 映射为
-      // needs_attention（退出码 4），不触发重试，避免重复上传。
       payload.draftVerified = false;
-      payload.needsAttention = true;
       payload.outcome = "draft_unverified";
-      // 保留当前页面画面作为证据，便于人工核对（截图失败不影响回执）
-      const shot = await capturePublishFailureScreenshot(page, data, {
-        window,
-      });
-      if (shot) payload.failScreenshot = shot;
-      console.warn(`[publish] ${data.pt || ""} ${payload.message}`);
+      if (explicitlyUnverifiable) {
+        // 抖音/快手没有可供回查的草稿列表：点击动作可成功，但页面通用 toast
+        // 或返回上传页都不能证明已保存。保持 exit 0 / draft_unverified，不自动重试。
+        payload.draftUnverified = true;
+        payload.needsAttention = false;
+        payload.message = successMessage;
+        console.warn(
+          `[publish] ${data.pt || ""} 已点击存草稿，但平台不提供可核验的草稿列表`
+        );
+      } else {
+        // 其他平台无成功也无失败信号：需人工核对，退出码 4，不自动重试。
+        payload.draftUnverified = false;
+        payload.needsAttention = true;
+        // 保留当前页面画面作为证据，便于人工核对（截图失败不影响回执）
+        const shot = await capturePublishFailureScreenshot(page, data, {
+          window,
+        });
+        if (shot) payload.failScreenshot = shot;
+        console.warn(`[publish] ${data.pt || ""} ${payload.message}`);
+      }
     }
 
     try {

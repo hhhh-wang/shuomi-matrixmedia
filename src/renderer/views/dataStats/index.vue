@@ -44,6 +44,7 @@ import PlatformBarChart from "./components/PlatformBarChart.vue";
 import GroupStatsTable from "./components/GroupStatsTable.vue";
 import CollectLogDialog from "./components/CollectLogDialog.vue";
 import { dailyToRows } from "./statsUtils";
+import { accountDisplayLabel } from "../../../shared/accountIdentity.js";
 import {
   buildCollectAccounts,
   collectAccounts,
@@ -87,10 +88,10 @@ export default {
       return [...byPt.values()];
     },
   },
-  created() {
+  activated() {
     this.refresh();
     this._unsubProgress = onStatsProgress((p) => {
-      this.progressText = `[${p.index + 1}/${p.total}] ${p.group} · ${p.platform} ${
+      this.progressText = `[${p.index + 1}/${p.total}] ${p.group} · ${accountDisplayLabel(p, p.platform)} ${
         p.status === "running"
           ? "采集中…"
           : p.status === "success"
@@ -99,8 +100,10 @@ export default {
       }`;
     });
   },
-  beforeDestroy() {
+  deactivated() {
     if (this._unsubProgress) this._unsubProgress();
+    this.progressText = "";
+    this.logVisible = false;
   },
   methods: {
     async refresh() {
@@ -126,7 +129,7 @@ export default {
         } else if (failed.length) {
           this.$message.warning(
             `完成，${failed.length} 个账号失败：${failed
-              .map((f) => `${f.group}·${f.platform}`)
+              .map((f) => `${f.group}·${accountDisplayLabel(f, f.platform)}`)
               .join("、")}`
           );
         } else {

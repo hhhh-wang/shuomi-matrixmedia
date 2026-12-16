@@ -2,7 +2,8 @@
 
 import fs from "fs";
 import path from "path";
-import { ipcMain } from "electron";
+import { randomUUID } from "crypto";
+import { BrowserWindow, ipcMain } from "electron";
 import ptConfig from "../config/ptConfig";
 import { runPuppeteerTask } from "./puppeteerFile";
 import { changeData } from "../server/utils";
@@ -10,7 +11,9 @@ import { normalizeCreativeStatement } from "../../shared/creativeStatement.js";
 import { resolveArticleUploadUrl } from "../../shared/articleContent.js";
 import { isRemotePublishFile, resolvePublishFile } from "./resolvePublishFile";
 import { normalizeVideoRecordMetadata } from "../../shared/videoMetadata.js";
+import { publishCountsAfter, resolvePublishCompletion } from "../../shared/publishResult.js";
 import { scheduledKey } from "./scheduledDedupe.js";
+import { interruptedRunPatch } from "./publishReconcile.js";
 
 import { parsePublishAt } from "../../shared/videoSchedule.js";
 export { parsePublishAt };
@@ -64,11 +67,12 @@ export function isExpiredScheduledRecord(record, nowMs = Date.now()) {
   );
 }
 
-export function buildTaskPayloadFromRecord(record) {
+export function buildTaskPayloadFromRecord(record, taskId = randomUUID()) {
   const cfg = ptConfig[record.pt] || {};
+  const identity = { taskId, recordId: record.id, recordDate: record.date };
   if (record.textType === "article") {
     return {
-      taskId: Date.now() + Math.random(),
+      ...identity,
       bookName: record.bookName || record.textOtherName || "",
       textType: "article",
       data: {
@@ -99,7 +103,7 @@ export function buildTaskPayloadFromRecord(record) {
   }
   const metadata = normalizeVideoRecordMetadata(record);
   return {
-    taskId: Date.now() + Math.random(),
+    ...identity,
     bookName: record.bookName || record.textOtherName || "",
     textType: record.textType || "local",
     data: {
@@ -137,15 +141,46 @@ export function buildTaskPayloadFromRecord(record) {
 
 function updateRecord(record, patch) {
   if (!record || !record.id || !record.date) return;
-  changeData({
+  const result = changeData({
     fileName: "pushData",
     type: "update",
+    expectedTaskId: record.taskId ?? null,
+    expectedStatus: record.publishStatus,
     item: {
       id: record.id,
       date: record.date,
       ...patch,
     },
   });
+  if (!result?.success) return false;
+  // 仅推进本轮调度快照，后续异步回写须匹配刚落盘的尝试和状态。
+  Object.assign(record, patch);
+  const change = {
+    recordId: record.id,
+    recordDate: record.date,
+    taskId: record.taskId || null,
+    publishStatus: record.publishStatus || null,
+  };
+  // 调度器直接在主进程改历史，通知现有窗口重读已落盘状态。
+  // 渲染层只刷新展示，不再自行提交第二次状态更新。
+  try {
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+      win.webContents.send("scheduledPublish:record-changed", change);
+    });
+  } catch (_) {}
+  return true;
+}
+
+function isWaitingLocalTask(record) {
+  return (
+    record?.id &&
+    record.scheduledTask === true &&
+    record.publishStatus === "scheduled" &&
+    record.scheduleMode !== "native" &&
+    !record.nativeScheduleAt &&
+    !record.nativeScheduleVerified
+  );
 }
 
 function listScheduledRecords() {
@@ -157,15 +192,18 @@ function listScheduledRecords() {
       pageSize: 10000,
     },
   });
+  if (!result || result.success === false) return null;
   const data = (result && result.data) || {};
   const rows = [];
   Object.keys(data).forEach((date) => {
-    (data[date] || []).forEach((item) => {
-      if (
-        item &&
-        item.scheduledTask === true &&
-        item.publishStatus === "scheduled"
-      ) {
+    if (!Array.isArray(data[date])) return;
+    data[date].forEach((item) => {
+      // 定时任务可能提前数周创建，超出常规巡检的最近 14 个历史文件。
+      if (item?.publishRunPid) {
+        const patch = interruptedRunPatch(item);
+        if (patch) updateRecord({ ...item, date }, patch);
+      }
+      if (isWaitingLocalTask(item)) {
         rows.push({ ...item, date: item.date || date });
       }
     });
@@ -174,140 +212,87 @@ function listScheduledRecords() {
 }
 
 function finishScheduledRecord(record, payload) {
-  if (payload && payload.skipped) {
-    updateRecord(record, {
-      publishStatus: "skipped",
-      publishSuccessCount: 0,
-      publishFailCount: 0,
-      lastPublishMessage:
-        (payload && payload.message) || "用户关闭窗口，已跳过发布",
-      lastPublishAt: Date.now(),
-    });
-    return;
-  }
-  const ok = payload && payload.status === true;
-  const abnormal = ok && payload.publishAbnormal === true;
+  const { recordStatus, message } = payload?.skipped
+    ? { recordStatus: "skipped", message: payload.message || "用户关闭窗口，已跳过发布" }
+    : resolvePublishCompletion(payload);
   // 失败/异常时主进程已在发布页截了图，落库后视频管理里可点开回看
-  const failScreenshot =
-    (payload && payload.failScreenshot) || record.failScreenshot;
   updateRecord(record, {
-    publishStatus: abnormal ? "abnormal" : ok ? "success" : "failed",
-    publishSuccessCount: ok && !abnormal ? 1 : 0,
-    publishFailCount: ok ? 0 : 1,
-    publishAbnormalCount: abnormal ? 1 : 0,
-    ...(ok && !abnormal ? {} : { failScreenshot }),
-    lastPublishMessage:
-      (payload && payload.message) || (ok ? "发布成功" : "发布失败"),
+    publishStatus: recordStatus,
+    publishRunPid: null,
+    ...publishCountsAfter(record, recordStatus),
+    ...(payload?.failScreenshot ? { failScreenshot: payload.failScreenshot } : {}),
+    lastPublishMessage: message,
     lastPublishAt: Date.now(),
   });
 }
 
 function executeScheduledRecord(record) {
-  if (!record || !record.id) return;
   executeScheduledRecordAsync(record).catch((e) => {
     console.error("[scheduledPublish] 执行定时发布失败:", e && e.message);
-    updateRecord(record, {
-      publishStatus: "failed",
-      publishFailCount: 1,
-      lastPublishMessage: (e && e.message) || "定时发布执行失败",
-      lastPublishAt: Date.now(),
-    });
+    if (record.publishStatus === "publishing") {
+      finishScheduledRecord(record, { status: false, message: e?.message || "定时发布执行失败" });
+    }
   });
 }
 
 async function executeScheduledRecordAsync(record) {
-  if (!record || !record.id) return;
+  // 先落盘再下载或入队，避免下载期间的刷新、重启再次拾取同一任务。
+  const started = updateRecord(record, {
+    taskId: randomUUID(),
+    publishRunPid: process.pid,
+    publishStatus: "publishing",
+    lastPublishMessage: "定时任务开始发布",
+    lastPublishAt: Date.now(),
+  });
+  if (!started) return;
 
-  let cleanupDownload = null;
-  let publishFilePath = record.filePath;
-
-  if (record.textType !== "article") {
-    if (!publishFilePath) {
-      updateRecord(record, {
-        publishStatus: "failed",
-        publishFailCount: 1,
-        lastPublishMessage: "本地视频文件不存在",
-        lastPublishAt: Date.now(),
-      });
-      return;
-    }
-
-    if (isRemotePublishFile(publishFilePath)) {
-      try {
-        const resolved = await resolvePublishFile(publishFilePath);
-        publishFilePath = resolved.localPath;
-        cleanupDownload = resolved.cleanup;
-      } catch (e) {
-        updateRecord(record, {
-          publishStatus: "failed",
-          publishFailCount: 1,
-          lastPublishMessage: `下载视频失败: ${e && e.message ? e.message : e}`,
-          lastPublishAt: Date.now(),
-        });
+  let cleanupDownload;
+  try {
+    const taskPayload = buildTaskPayloadFromRecord(record, record.taskId);
+    if (record.textType === "article") {
+      const { content, articleFilePath } = taskPayload.data;
+      if (!String(content).trim() && (!articleFilePath || !fs.existsSync(articleFilePath))) {
+        finishScheduledRecord(record, { status: false, message: "文章正文文件不存在" });
         return;
       }
-    } else if (!fs.existsSync(publishFilePath)) {
-      updateRecord(record, {
-        publishStatus: "failed",
-        publishFailCount: 1,
-        lastPublishMessage: "本地视频文件不存在",
+    } else if (isRemotePublishFile(record.filePath)) {
+      try {
+        const resolved = await resolvePublishFile(record.filePath);
+        taskPayload.filePath = resolved.localPath;
+        cleanupDownload = resolved.cleanup;
+      } catch (e) {
+        finishScheduledRecord(record, { status: false, message: `下载视频失败: ${e?.message || e}` });
+        return;
+      }
+      // 下载可能耗时数分钟；用户已删除、跳过或重发过的记录不能再入队。
+      const current = updateRecord(record, {
+        lastPublishMessage: "定时素材已下载，等待发布",
         lastPublishAt: Date.now(),
       });
+      if (!current) return;
+    } else if (!record.filePath || !fs.existsSync(record.filePath)) {
+      finishScheduledRecord(record, { status: false, message: "本地视频文件不存在" });
       return;
     }
-  }
-
-  if (
-    record.textType === "article" &&
-    !String(record.content || "").trim() &&
-    (!record.articleFilePath || !fs.existsSync(record.articleFilePath))
-  ) {
-    updateRecord(record, {
-      publishStatus: "failed",
-      publishFailCount: 1,
-      lastPublishMessage: "文章正文文件不存在",
-      lastPublishAt: Date.now(),
-    });
-    return;
-  }
-
-  try {
-    const taskPayload = buildTaskPayloadFromRecord({
-      ...record,
-      filePath: publishFilePath,
-    });
-    const taskId = taskPayload.taskId;
-    updateRecord(record, {
-      publishStatus: "publishing",
-      lastPublishMessage: "定时任务开始发布",
-      lastPublishAt: Date.now(),
-    });
 
     await new Promise((resolve) => {
       let publishSettled = false;
-      const finish = () => {
-        if (publishSettled) return;
-        publishSettled = true;
-        resolve();
-      };
       const transport = {
         reply(channel, payload) {
-          if (payload && payload.taskId != null && payload.taskId !== taskId)
-            return;
+          if (publishSettled) return;
+          if (payload?.taskId != null && payload.taskId !== record.taskId) return;
+          if (channel !== "puppeteerFile-done" && channel !== "puppeteer-noLogin") return;
+          publishSettled = true;
           if (channel === "puppeteerFile-done") {
             finishScheduledRecord(record, payload);
-            finish();
-          } else if (channel === "puppeteer-noLogin") {
+          } else {
             // 登录失效单独标状态：任务本身没错，补扫码后可重新排期
-            updateRecord(record, {
-              publishStatus: "login_required",
-              publishFailCount: Number(record.publishFailCount || 0) + 1,
-              lastPublishMessage:
-                "登录态失效，需重新扫码登录后重排（本次未发布）",
-              lastPublishAt: Date.now(),
+            finishScheduledRecord(record, {
+              loginRequired: true,
+              message: payload?.message || "登录态异常或未登录",
             });
-            finish();
           }
+          resolve();
         },
       };
       runPuppeteerTask(taskPayload, transport, () => {});
@@ -318,13 +303,20 @@ async function executeScheduledRecordAsync(record) {
 }
 
 export function schedulePublishRecord(record, nowMs = Date.now()) {
-  if (!record || !record.id || record.publishStatus !== "scheduled") return;
-  const key = `${record.date || ""}:${record.id}`;
-  if (scheduledTimers.has(key)) {
+  if (!isWaitingLocalTask(record)) return;
+  const key = scheduledKey(record);
+  const armed = scheduledTimers.has(key);
+  if (armed) {
     clearTimeout(scheduledTimers.get(key));
     scheduledTimers.delete(key);
   }
+  if (!Number.isFinite(Number(record.scheduledPublishAt))) return;
   if (isExpiredScheduledRecord(record, nowMs)) {
+    // 已在本进程计时的任务正常执行。启动时首次读到的过期记录只标记，不补发。
+    if (armed) {
+      executeScheduledRecord(record);
+      return;
+    }
     updateRecord(record, {
       publishStatus: "expired",
       lastPublishMessage: "任务过期，未执行发布",
@@ -336,31 +328,40 @@ export function schedulePublishRecord(record, nowMs = Date.now()) {
     Number(record.scheduledPublishAt) - nowMs,
     MAX_TIMER_DELAY_MS
   );
-  const timer = setTimeout(() => {
-    scheduledTimers.delete(key);
-    if (Number(record.scheduledPublishAt) > Date.now()) {
-      schedulePublishRecord(record);
-      return;
-    }
-    executeScheduledRecord(record);
-  }, delay);
-  scheduledTimers.set(key, timer);
+  // 到点重读历史，同一轮处理所有到期任务，避免使用已删除或已改期的快照。
+  scheduledTimers.set(key, setTimeout(refreshScheduledPublishScheduler, delay));
 }
 
 export function refreshScheduledPublishScheduler() {
   const nowMs = Date.now();
+  const records = listScheduledRecords();
+  // 读取失败时保留已经布置的计时器，下一次刷新成功后再核对历史。
+  if (!Array.isArray(records)) return;
+
   // 同一轮触发里同一任务只处理一次：历史数据里可能存在同键重复记录
   // （isDuplicate 不覆盖 scheduledTask），这里做兜底防止双发。
-  const inFlight = new Set();
-  listScheduledRecords().forEach((record) => {
+  const pending = new Set();
+  records.forEach((record) => {
     const key = scheduledKey(record);
-    if (key && inFlight.has(key)) {
-      console.warn(`[scheduled] 同键任务已在本轮处理，跳过重复记录: ${key}`);
+    if (pending.has(key)) {
+      if (isExpiredScheduledRecord(record, nowMs)) {
+        updateRecord(record, {
+          publishStatus: "skipped",
+          publishRunPid: null,
+          lastPublishMessage: "重复的定时任务，已跳过",
+          lastPublishAt: nowMs,
+        });
+      }
       return;
     }
-    if (key) inFlight.add(key);
+    pending.add(key);
     schedulePublishRecord(record, nowMs);
   });
+  for (const [key, timer] of scheduledTimers) {
+    if (pending.has(key)) continue;
+    clearTimeout(timer);
+    scheduledTimers.delete(key);
+  }
 }
 
 export function startScheduledPublishScheduler() {

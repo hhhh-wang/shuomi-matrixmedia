@@ -5,6 +5,7 @@ import { ipcRenderer } from "electron";
 import {
   buildAccountPartitionOf,
   recordAccountKeyOf,
+  recordAccountNameOf,
 } from "../../shared/accountIdentity.js";
 
 /** 不参与统计的平台（无数据接口） */
@@ -12,8 +13,7 @@ const STATS_EXCLUDED = new Set(["番茄视频", "掘金"]);
 
 /**
  * 从 localStorage 账号树组装可采集账号列表。
- * @param {(group: string, platform: string) => boolean} [filter] 可选过滤（如只采集某分组某平台）
- * @returns [{ group, platform, partition }]
+ * @param {(group: string, platform: string, partition: string) => boolean} [filter]
  */
 export function buildCollectAccounts(filter) {
   let tree = {};
@@ -29,12 +29,12 @@ export function buildCollectAccounts(filter) {
     for (const child of children) {
       const pt = (child.meta && child.meta.pt) || child.path;
       if (!pt || STATS_EXCLUDED.has(pt)) continue;
-      if (filter && !filter(group, pt)) continue;
       // partition 按账号记录的 accountKey 拼装（与登录窗口一致，
       // 老数据回退历史 phone "-" 前缀规则）；同一平台账号跨分组共享
       // 登录态，partition 去重后只采一次
       const meta = child.meta || {};
       const partition = buildAccountPartitionOf(meta, pt);
+      if (filter && !filter(group, pt, partition)) continue;
       if (seenPartitions.has(partition)) continue;
       seenPartitions.add(partition);
       accounts.push({
@@ -42,6 +42,7 @@ export function buildCollectAccounts(filter) {
         platform: pt,
         partition,
         accountKey: recordAccountKeyOf(meta),
+        accountName: recordAccountNameOf(meta),
       });
     }
   }
@@ -56,12 +57,13 @@ export function cancelCollect() {
   return ipcRenderer.invoke("stats:cancel");
 }
 
-export function getAccountStats(group, platform) {
-  return ipcRenderer.invoke("stats:get-data", { group, platform });
+export function getAccountStats(group, platform, partition) {
+  return ipcRenderer.invoke("stats:get-data", { group, platform, partition });
 }
 
 export function getOverviewStats() {
-  return ipcRenderer.invoke("stats:get-overview");
+  const partitions = buildCollectAccounts().map((account) => account.partition);
+  return ipcRenderer.invoke("stats:get-overview", { partitions });
 }
 
 export function getCollectLogs() {

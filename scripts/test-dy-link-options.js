@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { pathToFileURL } = require("node:url");
 const root = path.join(__dirname, "..");
 const dataUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 
@@ -55,6 +56,9 @@ async function main() {
   const importedNames = [...vue.matchAll(/^import\s+([\s\S]*?)\s+from\s+["'][^"']+["'];/gm)]
     .flatMap((match) => match[1].replace(/[{}]/g, "").split(",").map((x) => x.trim().split(/\s+as\s+/).pop()).filter(Boolean));
   const stubs = Object.fromEntries(importedNames.map((name) => [name, () => { throw new Error(`Unexpected unrelated dependency: ${name}`); }]));
+  // 目录入口同样执行真实的账号去重，再检查挂载能力门禁。
+  const accounts = await import(pathToFileURL(path.join(root, "src/shared/publishAccountSelection.js")).href);
+  stubs.uniquePublishAccounts = accounts.uniquePublishAccounts;
   // buildAccountPartitionOf 是发布窗 partition 的真实依赖，给最小实现而非桩
   const context = vm.createContext({
     ...stubs,

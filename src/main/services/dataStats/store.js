@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * 数据统计本地存储（userData/data-stats/<分组>/<平台>/）：
+ * 数据统计本地存储（userData/data-stats/<账号分区摘要>/<平台>/）。旧分组目录保留原文件。
  *   daily.json  每日总量快照 { "YYYY-MM-DD": { fans, plays, likes, comments, favorites, shares } }
  *   works.json  作品列表 + 发布增长封闭记录
  *   meta.json   { lastCollectAt, lastError, workCount }
@@ -10,8 +10,10 @@
  */
 
 const fs = require("fs");
+const { createHash } = require("crypto");
 const path = require("path");
 const { app } = require("electron");
+const { writeJsonAtomic: writeJson } = require("../publishReconcile.js");
 
 const METRIC_KEYS = ["fans", "plays", "likes", "comments", "favorites", "shares"];
 
@@ -20,11 +22,30 @@ function baseDir() {
 }
 
 function safeSeg(name) {
-  return String(name || "未命名").replace(/[\\/:*?"<>|]/g, "_");
+  const segment = String(name || "未命名").replace(/[\\/:*?"<>|]/g, "_");
+  return /^\.{1,2}$/.test(segment) ? "未命名" : segment;
 }
 
 function accountDir(group, platform) {
-  return path.join(baseDir(), safeSeg(group), safeSeg(platform));
+  // 字符串仍可按原目录读取。新快照用分区摘要，不受分组改名、特殊字符或文件系统大小写影响。
+  const key = group && group.partition
+    ? "@" + createHash("sha256").update(group.partition).digest("hex")
+    : safeSeg(group);
+  return path.join(baseDir(), key, safeSeg(platform));
+}
+
+function readMeta(account, platform) {
+  return readJson(path.join(accountDir(account, platform), "meta.json"), {});
+}
+
+function sourceDirs(account, platform) {
+  const dirs = [];
+  if (account && account.partition) {
+    const { legacyGroups = [] } = readMeta(account, platform);
+    for (const group of legacyGroups) dirs.push(accountDir(group, platform));
+  }
+  dirs.push(accountDir(account, platform));
+  return dirs;
 }
 
 function readJson(file, fallback) {
@@ -35,11 +56,6 @@ function readJson(file, fallback) {
   }
 }
 
-function writeJson(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
-}
-
 function todayStr(now = Date.now()) {
   const d = new Date(now + 8 * 3600e3);
   return d.toISOString().slice(0, 10);
@@ -48,7 +64,14 @@ function todayStr(now = Date.now()) {
 /* ---------------- daily ---------------- */
 
 function readDaily(group, platform) {
-  return readJson(path.join(accountDir(group, platform), "daily.json"), {});
+  const daily = {};
+  for (const dir of sourceDirs(group, platform)) {
+    const snapshots = readJson(path.join(dir, "daily.json"), {});
+    for (const [date, snap] of Object.entries(snapshots)) {
+      daily[date] = { ...daily[date], ...snap };
+    }
+  }
+  return daily;
 }
 
 function writeDaily(group, platform, daily) {
@@ -81,9 +104,15 @@ function mergeDaily(group, platform, overview, fansHistory, now = Date.now()) {
 /* ---------------- works（发布增长） ---------------- */
 
 function readWorks(group, platform) {
-  return readJson(path.join(accountDir(group, platform), "works.json"), {
-    works: [],
-  });
+  const byId = new Map();
+  for (const dir of sourceDirs(group, platform)) {
+    const { works = [] } = readJson(path.join(dir, "works.json"), {});
+    for (const work of works) {
+      const prev = byId.get(work.workId);
+      if (!prev || (work.updatedAt || 0) >= (prev.updatedAt || 0)) byId.set(work.workId, work);
+    }
+  }
+  return { works: [...byId.values()].sort((a, b) => (b.publishTime || 0) - (a.publishTime || 0)) };
 }
 
 function writeWorks(group, platform, data) {
@@ -161,7 +190,23 @@ function mergeWorks(group, platform, newWorks, now = Date.now()) {
 function writeMeta(group, platform, patch) {
   const file = path.join(accountDir(group, platform), "meta.json");
   const meta = readJson(file, {});
-  writeJson(file, { ...meta, ...patch });
+  const identity = group && group.partition
+    ? { partition: group.partition, group: group.group, accountName: group.accountName || meta.accountName }
+    : {};
+  writeJson(file, { ...meta, ...patch, ...identity });
+}
+
+function saveCollection(account, data) {
+  const { platform } = account;
+  // 首次采集先落身份。即使采集中断，重启时也能区分新快照和旧分组目录。
+  if (!readMeta(account, platform).partition) writeMeta(account, platform, {});
+  mergeDaily(account, platform, data.overview, data.fansHistory);
+  mergeWorks(account, platform, data.works);
+  writeMeta(account, platform, {
+    lastCollectAt: Date.now(),
+    lastError: "",
+    workCount: data.works.length,
+  });
 }
 
 /* ---------------- 采集日志 ---------------- */
@@ -180,24 +225,41 @@ function appendCollectLog(taskLog) {
 }
 
 function readCollectLogs() {
-  return readJson(collectLogFile(), []);
+  const logs = readJson(collectLogFile(), []);
+  if (!logs.some((log) => (log.results || []).some((result) => !result.partition))) return logs;
+  const owners = new Map();
+  for (const { meta, platform, partition } of listAccounts()) {
+    for (const group of meta.legacyGroups || []) {
+      owners.set(accountDir(group, platform), { partition, accountName: meta.accountName });
+    }
+  }
+  for (const log of logs) {
+    for (const result of log.results || []) {
+      if (!result.partition) Object.assign(result, owners.get(accountDir(result.group, result.platform)));
+    }
+  }
+  return logs;
 }
 
 /* ---------------- 读取与聚合 ---------------- */
 
 /** 单账号完整数据（平台页用） */
 function readAccount(group, platform) {
+  if (group && group.ambiguous) group = group.group;
+  if (group && group.legacyDirectory && !readMeta(group, platform).partition) {
+    group = group.legacyDirectory;
+  }
   return {
-    group,
+    group: group && group.partition ? group.group : group,
     platform,
     daily: readDaily(group, platform),
     works: readWorks(group, platform).works,
-    meta: readJson(path.join(accountDir(group, platform), "meta.json"), {}),
+    meta: readMeta(group, platform),
   };
 }
 
 /** 列出已采集的账号 */
-function listAccounts() {
+function listSnapshots() {
   const out = [];
   const root = baseDir();
   if (!fs.existsSync(root)) return out;
@@ -210,18 +272,59 @@ function listAccounts() {
       out.push({
         group,
         platform,
-        meta: readJson(path.join(pDir, "meta.json"), {}),
+        meta: readMeta(group, platform),
       });
     }
   }
   return out;
 }
 
+/** 已绑定的旧目录只作为来源参与读取，避免在总览里再计算一次。 */
+function listAccounts() {
+  const snapshots = listSnapshots();
+  const sources = new Set();
+  for (const { meta, platform } of snapshots) {
+    for (const group of meta.legacyGroups || []) sources.add(accountDir(group, platform));
+  }
+  return snapshots
+    .filter(({ group, platform }) => !sources.has(accountDir(group, platform)))
+    .map(({ group, platform, meta }) => ({
+      group: meta.group || group,
+      platform,
+      partition: meta.partition,
+      meta,
+    }));
+}
+
+/** 每个旧快照只绑定一次。保留原目录和数据，改名或跨组后仍通过相同分区读取。 */
+function bindLegacySnapshots(records) {
+  const { resolveStatsAccount } = require("./identity.js");
+  const snapshots = listAccounts().filter((item) => !item.partition);
+  snapshots.sort((a, b) => (a.meta.lastCollectAt || 0) - (b.meta.lastCollectAt || 0));
+  for (const { group, platform, meta } of snapshots) {
+    // 后来删掉同组的另一个账号，不能证明旧版的分组快照属于剩下的账号。
+    const unassigned = path.join(accountDir(group, platform), "unassigned.json");
+    if (fs.existsSync(unassigned)) continue;
+    const account = resolveStatsAccount(group, platform, records);
+    if (account.ambiguous || account.legacyDirectory) {
+      writeJson(unassigned, { reason: account.ambiguous ? "multiple_accounts" : "unknown_owner" });
+      continue;
+    }
+    const current = readMeta(account, platform);
+    const legacyGroups = [...(current.legacyGroups || []), group];
+    const latest = (current.lastCollectAt || 0) > (meta.lastCollectAt || 0) ? current : meta;
+    writeMeta(account, platform, { ...latest, legacyGroups });
+  }
+}
+
 /** 全账号按日聚合（所有账号总览页用）；accounts 附最新快照供平台分布/分组表使用 */
-function readOverview() {
+function readOverview(partitions) {
   const merged = {};
-  const accounts = listAccounts().map((acc) => {
-    const daily = readDaily(acc.group, acc.platform);
+  const selected = Array.isArray(partitions) ? new Set(partitions) : null;
+  // GUI 只汇总当前账号。旧分组内无法确定归属的快照仍可由旧分组名称单独查询。
+  const visible = listAccounts().filter((acc) => !selected || selected.has(acc.partition));
+  const accounts = visible.map((acc) => {
+    const daily = readDaily(acc.partition ? acc : acc.group, acc.platform);
     const dates = Object.keys(daily).sort();
     const latest = dates.length ? daily[dates[dates.length - 1]] : null;
     for (const [date, snap] of Object.entries(daily)) {
@@ -246,7 +349,9 @@ module.exports = {
   readAccount,
   readOverview,
   listAccounts,
+  bindLegacySnapshots,
   writeMeta,
+  saveCollection,
   appendCollectLog,
   readCollectLogs,
   todayStr,

@@ -2,6 +2,8 @@
   <div class="navbar-header-fixed">
     <div class="top-right">
       <el-menu
+        :key="Boolean(accountPath)"
+        ref="mainMenu"
         class="main-nav flex1"
         :default-active="activeIndex"
         mode="horizontal"
@@ -9,7 +11,7 @@
       >
         <el-menu-item index="/data-stats">账号数据</el-menu-item>
         <el-menu-item index="/video-manager">发布管理</el-menu-item>
-        <el-menu-item :index="mediaMenuItemIndex">媒体平台管理</el-menu-item>
+        <el-menu-item :index="accountPath ? '/accountManager' : null">媒体平台管理</el-menu-item>
         <el-menu-item index="/project-detail">项目详情</el-menu-item>
       </el-menu>
       <div class="account-actions">
@@ -24,6 +26,7 @@
             >
               <el-button
                 class="nav-icon-btn"
+                aria-label="活动中心"
                 icon="el-icon-bell"
                 circle
                 size="small"
@@ -39,13 +42,14 @@
         <el-tooltip :content="themeTooltip" placement="bottom">
           <el-button
             class="nav-icon-btn"
+            :aria-label="themeTooltip"
             :icon="themeIcon"
             circle
             size="small"
             @click="cycleTheme"
           />
         </el-tooltip>
-        <el-button type="primary" size="small" @click="showDialog = true">
+        <el-button type="primary" size="small" @click="openAddDialog($event.currentTarget)">
           添加媒体账号
         </el-button>
       </div>
@@ -72,7 +76,11 @@
             v-for="task in group.items"
             :key="task.key"
             class="activity-item"
-            @click="goVideoManager"
+            role="button"
+            tabindex="0"
+            @click="goVideoManager(task)"
+            @keydown.enter.prevent="goVideoManager(task)"
+            @keydown.space.prevent="goVideoManager(task)"
           >
             <div class="activity-item-head">
               <el-tag size="mini" effect="plain" class="activity-pt-tag">
@@ -112,7 +120,10 @@
       width="560px"
       append-to-body
       :close-on-click-modal="false"
-      :close-on-press-escape="false"
+      :close-on-press-escape="!adding"
+      :show-close="!adding"
+      @opened="$refs.groupSelect.focus()"
+      @closed="restoreAddFocus"
       custom-class="add-account-dialog"
     >
       <el-form ref="form" :model="pushData" label-width="88px">
@@ -166,15 +177,14 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showDialog = false">取消</el-button>
-        <el-button type="primary" @click="addAccount">新增</el-button>
+        <el-button :disabled="adding" @click="showDialog = false">取消</el-button>
+        <el-button type="primary" :loading="adding" @click="addAccount">新增</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script>
-import { useAppStore } from "@/store/app";
 import dataRequest from "@/utils/dataRequest";
 import ptConfig from "@/utils/configUrl";
 import { usePermissionStore } from "@/store/permission";
@@ -189,18 +199,17 @@ import {
 import {
   accountDisplayLabel,
   deriveAccountKeyFromName,
+  recordAccountKeyOf,
   recordAccountNameOf,
 } from "../../../shared/accountIdentity.js";
 import { nextDefaultAccountName } from "../../../shared/accountName.js";
-
-const MEDIA_MENU_NO_ACCOUNT = "__media_no_account__";
+import { resolveRouteModuleKey, workspacePath } from "../../../shared/routeModuleKey.js";
 
 export default {
   name: "Navbar",
   data() {
     return {
-      activeIndex: "/",
-      getAccoutIndex: "",
+      adding: false,
       ptConfig,
       showDialog: false,
       groupOptions: [],
@@ -217,8 +226,15 @@ export default {
     };
   },
   computed: {
-    mediaMenuItemIndex() {
-      return this.getAccoutIndex || MEDIA_MENU_NO_ACCOUNT;
+    activeIndex() {
+      const key = resolveRouteModuleKey(this.$route);
+      if (key === "accountManager") return "/accountManager";
+      if (key === "dataStats") return "/data-stats";
+      return this.$route.path;
+    },
+    accountPath() {
+      const store = usePermissionStore();
+      return workspacePath(store.routers, "accountManager", store.lastWorkspace.accountManager);
     },
     // 是否选中了小红书平台
     isXhsPlatform() {
@@ -261,23 +277,6 @@ export default {
       return `主题：${labelMap[this.appearanceTheme] || "跟随系统"}（点击切换）`;
     },
   },
-  created() {
-    this.refreshAccountMenuIndex();
-    this.activeIndex = this.$route.path;
-    this.applyIsRouteFromPath(this.$route.path);
-  },
-  watch: {
-    "$route.path"(path) {
-      this.applyIsRouteFromPath(path);
-      this.syncActiveIndexToCurrentRoute();
-    },
-    showDialog(open) {
-      if (open) {
-        this.refreshGroupOptions();
-        this.pushData.accountName = "";
-      }
-    },
-  },
   methods: {
     accountDisplayLabel,
     cycleTheme() {
@@ -287,11 +286,12 @@ export default {
       applyTheme(appearance);
       this.appearanceTheme = appearance.theme;
     },
-    goVideoManager() {
+    goVideoManager(task) {
       this.activityDrawerVisible = false;
-      if (this.$route.path !== "/video-manager") {
-        this.$router.push("/video-manager").catch(() => {});
-      }
+      const query = task && task.recordId != null
+        ? { recordId: String(task.recordId), recordDate: String(task.recordDate || "") }
+        : {};
+      this.$router.push({ path: "/video-manager", query }).catch(() => {});
     },
     activityStatusText(status) {
       const map = {
@@ -303,6 +303,7 @@ export default {
         success: "成功",
         draft: "已存草稿",
         draft_unverified: "草稿未核验",
+        native_scheduled: "平台已排期",
         failed: "失败",
         fail: "失败",
         abnormal: "发布异常",
@@ -311,6 +312,7 @@ export default {
         login_required: "需重新登录",
         skipped: "已跳过",
         scheduled: "已加入定时",
+        expired: "任务过期",
       };
       return map[status] || status || "未知";
     },
@@ -336,69 +338,33 @@ export default {
       const pad = (n) => String(n).padStart(2, "0");
       return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
     },
-    refreshGroupOptions() {
-      try {
-        const tree = JSON.parse(localStorage.getItem("accountTree") || "{}");
-        this.groupOptions = Object.keys(tree).filter(Boolean);
-      } catch (e) {
-        this.groupOptions = [];
-      }
+    openAddDialog(trigger) {
+      this._addTrigger = trigger;
+      this.groupOptions = Object.keys(this.readAccountTree()).filter(Boolean);
+      this.pushData = { phone: "", accountName: "", pt: "", url: "" };
+      this.showDialog = true;
     },
-    refreshAccountMenuIndex() {
-      const routes = this.$router.getRoutes();
-      const hit =
-        routes.find(
-          (r) =>
-            typeof r.path === "string" &&
-            r.path.startsWith("/accountManager/") &&
-            r.meta &&
-            r.meta.pt
-        ) ||
-        routes.find(
-          (r) =>
-            typeof r.path === "string" && r.path.startsWith("/accountManager")
-        );
-      this.getAccoutIndex = hit ? hit.path : "";
+    restoreAddFocus() {
+      if (this._addTrigger && this._addTrigger.isConnected) this._addTrigger.focus();
+      this._addTrigger = null;
     },
-    applyIsRouteFromPath(pathStr) {
-      const parts = (pathStr || "").split("/").filter(Boolean);
-      if (parts.length === 0) {
-        useAppStore().setData("isRoute", "/");
+    selectFn(index, _path, item) {
+      // Element UI 的 null 索引只触发动作，保留当前页面的菜单高亮。
+      if (index === null) {
+        this.openAddDialog(item.$el);
         return;
       }
-      if (parts[0] === "accountManager") {
-        useAppStore().setData("isRoute", "accountManager");
-        return;
+      let path = index;
+      if (index === "/accountManager") path = this.accountPath;
+      if (index === "/data-stats" && this.activeIndex !== index) {
+        const store = usePermissionStore();
+        path = workspacePath(store.routers, "dataStats", store.lastWorkspace.dataStats);
       }
-      if (parts[0] === "data-stats") {
-        useAppStore().setData("isRoute", "dataStats");
-        return;
+      if (path && path !== this.$route.path) {
+        this.$router.push(path).catch(() => {
+          if (this.$refs.mainMenu) this.$refs.mainMenu.updateActiveIndex(this.activeIndex);
+        });
       }
-      useAppStore().setData("isRoute", "/");
-    },
-    syncActiveIndexToCurrentRoute() {
-      const p = this.$route.path;
-      if (p === "/") {
-        this.activeIndex = "/";
-      } else if (p.startsWith("/data-stats")) {
-        this.activeIndex = "/data-stats";
-      } else if (p.startsWith("/accountManager") && this.getAccoutIndex) {
-        this.activeIndex = this.getAccoutIndex;
-      } else {
-        this.activeIndex = p;
-      }
-    },
-    selectFn(index) {
-      if (index === MEDIA_MENU_NO_ACCOUNT) {
-        this.showDialog = true;
-        this.syncActiveIndexToCurrentRoute();
-        return;
-      }
-      this.activeIndex = index;
-      if (index !== this.$route.path) {
-        this.$router.push(index).catch(() => {});
-      }
-      this.applyIsRouteFromPath(index);
     },
     /**
      * 新增账号（新分组模型）：
@@ -408,6 +374,7 @@ export default {
      *   - phone 字段继续按 "分组-账号名"（同名不带后缀）写入，兼容旧版本/CLI。
      */
     addAccount() {
+      if (this.adding) return;
       const typed =
         this.$refs.groupSelect && this.$refs.groupSelect.query
           ? String(this.$refs.groupSelect.query).trim()
@@ -428,7 +395,7 @@ export default {
       const accountName =
         String(this.pushData.accountName || "").trim() ||
         nextDefaultAccountName(tree, pt);
-      const accountKey = deriveAccountKeyFromName(accountName) || group;
+      let accountKey = deriveAccountKeyFromName(accountName) || group;
       let duplicate = null;
       let sharedLoginGroup = "";
       Object.keys(tree).forEach((groupName) => {
@@ -443,6 +410,7 @@ export default {
             }
             if (groupName !== group && sameAccount && !sharedLoginGroup) {
               sharedLoginGroup = groupName;
+              accountKey = recordAccountKeyOf(meta) || accountKey;
             }
           }
         );
@@ -454,19 +422,26 @@ export default {
         return;
       }
 
-      const doAdd = () => {
-        dataRequest({
-          type: "add",
-          fileName: "account",
-          item: {
-            phone: accountName === group ? group : `${group}-${accountName}`,
-            group,
-            accountName,
-            accountKey,
-            pt,
-            url: this.ptConfig[pt].index,
-          },
-        }).then(() => {
+      const doAdd = async () => {
+        if (this.adding) return;
+        this.adding = true;
+        try {
+          const result = await dataRequest({
+            type: "add",
+            fileName: "account",
+            item: {
+              phone: accountName === group ? group : `${group}-${accountName}`,
+              group,
+              accountName,
+              accountKey,
+              pt,
+              url: this.ptConfig[pt].index,
+            },
+          });
+          if (!result || result.success === false) {
+            this.$message.error((result && result.message) || "添加账号失败");
+            return;
+          }
           if (sharedLoginGroup) {
             this.$message({
               type: "success",
@@ -481,47 +456,21 @@ export default {
           }
 
           this.showDialog = false;
-          this.pushData = {
-            phone: "",
-            accountName: "",
-            pt: "",
-            url: "",
-          };
-
-          usePermissionStore()
-            .GenerateRoutes()
-            .then(() => {
-              setTimeout(() => {
-                this.refreshAccountMenuIndex();
-                const accountRoutes = this.$router
-                  .getRoutes()
-                  .filter(
-                    (route) =>
-                      typeof route.path === "string" &&
-                      route.path.startsWith("/accountManager/") &&
-                      route.meta &&
-                      route.meta.pt
-                  );
-                if (accountRoutes.length > 0) {
-                  const newlyAdded = accountRoutes.find(
-                    (route) =>
-                      route.meta &&
-                      route.meta.group === group &&
-                      route.meta.pt === pt &&
-                      recordAccountNameOf(route.meta) === accountName
-                  );
-                  const targetPath = (newlyAdded || accountRoutes[0]).path;
-                  if (this.$route.path !== targetPath) {
-                    this.$router.push(targetPath).catch(() => {});
-                  }
-                  this.applyIsRouteFromPath(targetPath);
-                  if (this.getAccoutIndex) {
-                    this.activeIndex = this.getAccoutIndex;
-                  }
-                }
-              }, 200);
-            });
-        });
+          const from = this.$route.path;
+          await usePermissionStore().GenerateRoutes();
+          const target = this.$router.getRoutes().find((route) =>
+            route.path.startsWith("/accountManager/") &&
+            route.meta.group === group && route.meta.pt === pt &&
+            recordAccountNameOf(route.meta) === accountName
+          );
+          if (target && this.$route.path === from && from !== target.path) {
+            await this.$router.push(target.path);
+          }
+        } catch (error) {
+          this.$message.error(error.message || "更新账号列表失败");
+        } finally {
+          this.adding = false;
+        }
       };
 
       if (sharedLoginGroup) {
@@ -576,10 +525,14 @@ export default {
   }
 
   .main-nav {
+    display: flex;
+    min-width: 0;
+    overflow-x: auto;
     border-bottom: none;
     background-color: transparent;
 
     ::v-deep .el-menu-item {
+      flex-shrink: 0;
       height: $shellHeaderHeight;
       line-height: $shellHeaderHeight;
       color: var(--text-2, $menuText);
@@ -595,6 +548,11 @@ export default {
         color: var(--acc, $primaryColor);
         border-bottom-color: var(--acc, $primaryColor);
         background-color: transparent;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--acc, $primaryColor);
+        outline-offset: -3px;
       }
     }
   }
@@ -656,6 +614,14 @@ export default {
     100% {
       transform: translateX(260%);
     }
+  }
+}
+
+@media (max-width: 1000px) {
+  .navbar-header-fixed {
+    .top-right { padding-right: 12px; }
+    .account-actions { gap: 6px; margin-left: 8px; }
+    .main-nav ::v-deep .el-menu-item { padding: 0 12px; }
   }
 }
 

@@ -12,9 +12,44 @@
       "description": "账号迁移 + 检索（新分组模型）端到端冒烟："
     },
     {
+      "name": "account-group-order",
+      "file": "scripts/test-account-group-order.js",
+      "description": "账号分组排序、旧数据回退及导航顺序"
+    },
+    {
       "name": "account-identity",
       "file": "scripts/test-account-identity.js",
       "description": "账号身份（新分组模型）纯函数回归："
+    },
+    {
+      "name": "publish-account-selection",
+      "file": "scripts/test-publish-account-selection.js",
+      "description": "重发账号预选与历史关联，覆盖旧记录和跨组共享账号"
+    },
+    {
+      "name": "canvas-connection-store",
+      "file": "scripts/test-canvas-connection-store.js",
+      "description": "硕米TV站点、API 校验及连接配置持久化"
+    },
+    {
+      "name": "canvas-auth-session",
+      "file": "scripts/test-canvas-auth-session.js",
+      "description": "硕米TV会话、分页、详情和资源授权合同"
+    },
+    {
+      "name": "canvas-resource-download",
+      "file": "scripts/test-canvas-resource-download.js",
+      "description": "硕米TV跨源下载、类型和大小校验、重签及取消清理"
+    },
+    {
+      "name": "canvas-ipc",
+      "file": "scripts/test-canvas-ipc.js",
+      "description": "硕米TV窗口、IPC 调用来源、切换身份及退出清理"
+    },
+    {
+      "name": "canvas-publish-prefill",
+      "file": "scripts/test-canvas-publish-prefill.js",
+      "description": "硕米TV视频、文本、封面和百家号插图预填及取消"
     },
     {
       "name": "account-login-window-manager",
@@ -56,8 +91,21 @@
       "description": "AI Key 本地存储：加密落盘、打码返回、编辑留空沿用原 Key、删除与默认配置"
     },
     {
+      "name": "article-editor",
+      "file": "scripts/test-article-editor.js"
+    },
+    {
       "name": "article-republish",
       "file": "scripts/test-article-republish.js"
+    },
+    {
+      "name": "gui-publish-history",
+      "file": "scripts/test-gui-publish-history.js",
+      "description": "GUI 发布历史主进程回执状态、累计计数、任务重放/重发防重及跨日定位"
+    },
+    {
+      "name": "batch-video-files",
+      "file": "scripts/test-batch-video-files.js"
     },
     {
       "name": "bilibili-stats",
@@ -99,6 +147,11 @@
       "description": "数据采集层单元测试（不依赖 Electron 运行环境）："
     },
     {
+      "name": "stats-identity",
+      "file": "scripts/test-stats-identity.js",
+      "description": "统计快照按平台账号隔离，兼容分组改名和旧记录"
+    },
+    {
       "name": "dev-download-server",
       "file": "scripts/test-dev-download-server.js"
     },
@@ -106,6 +159,11 @@
       "name": "devtools-endpoint",
       "file": "scripts/test-devtools-endpoint.js",
       "description": "DevTools 端点读取回归测试（P2-6 protocolTimeout 支撑）"
+    },
+    {
+      "name": "draft-e2e-classification",
+      "file": "scripts/test-draft-e2e-classification.js",
+      "description": "草稿 e2e 分类与同次运行历史状态一致性"
     },
     {
       "name": "douyin-stats",
@@ -205,6 +263,10 @@
       "description": "只验证离线控制流与发布门禁，不是快手真实 DOM、账号权限或实际发布验收"
     },
     {
+      "name": "video-edit-flow",
+      "file": "scripts/test-video-edit-flow.js"
+    },
+    {
       "name": "local-video-preview",
       "file": "scripts/test-local-video-preview.js",
       "description": "本地视频预览路径编码、系统缩略图与缺图回退"
@@ -221,6 +283,11 @@
     {
       "name": "main-process-log-file",
       "file": "scripts/test-main-process-log-file.js"
+    },
+    {
+      "name": "main-window-recovery",
+      "file": "scripts/test-main-window-recovery.js",
+      "description": "桌面主窗恢复：隐藏、最小化、启动待处理、销毁窗口及第二实例/macOS activate"
     },
     {
       "name": "native-schedule",
@@ -251,6 +318,11 @@
       "name": "publish-abnormal",
       "file": "scripts/test-publish-abnormal.js",
       "description": "验证「点击发布后 5 秒页面地址未变化 → 发布异常」的判定与结果映射："
+    },
+    {
+      "name": "publish-draft-verification",
+      "file": "scripts/test-publish-draft-verification.js",
+      "description": "草稿核验信号：显式不可核验平台、成功提示、明确失败及未知结果"
     },
     {
       "name": "publish-article-args",
@@ -299,6 +371,15 @@
       "name": "resolve-publish-file",
       "file": "scripts/test-resolve-publish-file.js",
       "description": "远程发布文件（CLI / HTTP API 的 `file: http(s)://...`）下载边界回归测试"
+    },
+    {
+      "name": "scheduled-recovery",
+      "file": "scripts/test-scheduled-recovery.js"
+    },
+    {
+      "name": "nsis-user-path",
+      "file": "scripts/test-nsis-user-path.js",
+      "description": "NSIS 用户 PATH hook：仅在唯一 HKCU Software 测试子键验证添加/移除往返、重复项与注册表类型；不触碰真实 Environment"
     },
     {
       "name": "scheduled-dedupe",

@@ -41,6 +41,7 @@ const {
 } = require("./lib/cli");
 const { ensureVideo } = require("./lib/video");
 const { consoleTable, writeArtifacts, ATTENTION_RESULTS } = require("./lib/report");
+const { classify } = require("./lib/classify");
 
 function parseFlags(argv) {
   const out = {
@@ -161,27 +162,6 @@ async function askBackendCheck(platformName, manageUrl, marker) {
   } finally {
     rl.close();
   }
-}
-
-/** 根据回执与退出码分类（详见 README 的结果分类表） */
-function classify({ r, receipt, hasVerifyLogic }) {
-  if (r.timedOut) return "TIMEOUT";
-  // CLI 对用户关窗跳过统一返回退出码 6，且回执带 skipped / resultStatus: "skipped"
-  if (
-    r.code === 6 ||
-    (receipt && (receipt.skipped || receipt.resultStatus === "skipped"))
-  ) {
-    return "SKIPPED_USER_CLOSE";
-  }
-  if (r.code === 0 && receipt) {
-    if (receipt.draftVerified === true) return "PASS_VERIFIED";
-    if (!hasVerifyLogic) return "LEGACY_SUCCESS";
-    if (receipt.draftVerified === false) return "NEEDS_ATTENTION";
-    return "PASS_VERIFIED";
-  }
-  if (r.code === 4) return "NEEDS_ATTENTION";
-  if (r.code === 3 || r.code === 5) return "FAIL";
-  return "ERROR";
 }
 
 async function main() {
@@ -373,7 +353,12 @@ async function main() {
         (result.receipt.draftVerified !== undefined ||
           result.receipt.draftUrlUnchanged !== undefined)
     );
-    result.result = classify({ r, receipt: result.receipt, hasVerifyLogic });
+    result.result = classify({
+      r,
+      receipt: result.receipt,
+      hasVerifyLogic,
+      pushRecords: result.pushRecords,
+    });
     if (result.receipt) result.message = result.receipt.message || "";
     else if (r.spawnError) result.message = r.spawnError;
     else if (r.stderr.length) {

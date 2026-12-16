@@ -7,7 +7,7 @@
 
 import { collectAccount } from "../services/dataStats/collector.js";
 import store from "../services/dataStats/store.js";
-import { resolveTaskPartition } from "../services/accountLookup.js";
+import { resolveStatsAccount } from "../services/dataStats/identity.js";
 import { findWorkByTitle } from "../../shared/workStatsMatch.js";
 
 function print(data) {
@@ -17,27 +17,24 @@ function print(data) {
 export async function runStatsCli({ action, platform, phone, title }) {
   // 与登录窗口同一套 partition 规则：优先按账号记录的 accountKey（新分组模型），
   // 未命中记录时回退历史「phone "-" 前缀」，否则带 "-" 的账号读不到登录态
-  const partition = resolveTaskPartition({ phone, pt: platform });
+  const account = resolveStatsAccount(phone, platform);
 
   if (action === "sync") {
+    if (account.ambiguous) {
+      print({ success: false, action, group: phone, platform, error: "该分组有多个账号，请传入完整的分组名-账号名" });
+      return 2;
+    }
     const startedAt = Date.now();
     try {
-      const data = await collectAccount({ partition, platform });
-      store.mergeDaily(phone, platform, data.overview, data.fansHistory);
-      store.mergeWorks(phone, platform, data.works);
-      store.writeMeta(phone, platform, {
-        lastCollectAt: Date.now(),
-        lastError: "",
-        workCount: data.works.length,
-      });
+      const data = await collectAccount(account);
+      store.saveCollection(account, data);
       store.appendCollectLog({
         startedAt,
         finishedAt: Date.now(),
         cancelled: false,
         results: [
           {
-            group: phone,
-            platform,
+            ...account,
             success: true,
             workCount: data.works.length,
           },
@@ -55,7 +52,7 @@ export async function runStatsCli({ action, platform, phone, title }) {
       return 0;
     } catch (err) {
       const message = (err && err.message) || String(err);
-      store.writeMeta(phone, platform, {
+      store.writeMeta(account, platform, {
         lastCollectAt: Date.now(),
         lastError: message,
       });
@@ -63,7 +60,7 @@ export async function runStatsCli({ action, platform, phone, title }) {
         startedAt,
         finishedAt: Date.now(),
         cancelled: false,
-        results: [{ group: phone, platform, success: false, error: message }],
+        results: [{ ...account, success: false, error: message }],
       });
       print({ success: false, action: "sync", group: phone, platform, error: message });
       return 1;
@@ -71,7 +68,7 @@ export async function runStatsCli({ action, platform, phone, title }) {
   }
 
   if (action === "get") {
-    const acc = store.readAccount(phone, platform);
+    const acc = store.readAccount(account, platform);
     const dates = Object.keys(acc.daily || {}).sort();
     const latestDate = dates.length ? dates[dates.length - 1] : null;
     const latest = latestDate ? acc.daily[latestDate] : null;
@@ -92,7 +89,7 @@ export async function runStatsCli({ action, platform, phone, title }) {
   }
 
   if (action === "work") {
-    const { works } = store.readAccount(phone, platform);
+    const { works } = store.readAccount(account, platform);
     const hit = findWorkByTitle(works, title);
     if (!hit) {
       print({

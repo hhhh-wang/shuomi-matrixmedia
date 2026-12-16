@@ -96,8 +96,13 @@ async function main() {
   });
 
   runtime.enqueueTask({ taskId: "active" }, { reply() {} });
-  runtime.enqueueTask({ taskId: "queued-1" }, { reply() {} });
-  runtime.enqueueTask({ taskId: "queued-2" }, { reply() {} });
+  const cancelled = [];
+  let finishes = 0;
+  for (const taskId of ["queued-1", "queued-2"]) {
+    runtime.enqueueTask({ taskId }, {
+      reply(channel, payload) { cancelled.push([channel, payload]); },
+    }, () => { finishes++; });
+  }
 
   assert.deepStrictEqual(started, ["active"]);
 
@@ -107,6 +112,10 @@ async function main() {
   assert.deepStrictEqual(started, ["active"]);
   assert.strictEqual(runtime.getQueueSize(), 0);
   assert.strictEqual(runtime.isBusy(), false);
+  assert.strictEqual(finishes, 2);
+  assert.deepStrictEqual(cancelled, ["queued-1", "queued-2"].map(taskId => [
+    "puppeteerFile-done", { taskId, status: false, interrupted: true, message: "获取状态已中断上传" },
+  ]));
 
   runtime.enqueueTask({ taskId: "after-cancel" }, { reply() {} });
 

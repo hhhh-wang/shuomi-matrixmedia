@@ -5,10 +5,10 @@
  * 提取 [publish] 诊断行与 App 版本号。
  *
  * CLI 的机器可读回执是一行 JSON（channel=puppeteerFile-done）：
- * - 退出码 0：{ status: true, resultStatus, publishMode, draftVerified?, draftUrlUnchanged?, message }
+ * - 退出码 0：{ status: true, resultStatus, publishMode, draftVerified?, draftUnverified?, needsAttention?, draftUrlUnchanged?, message }
  * - 退出码 4：{ status: false, resultStatus: "needs_attention", outcome, needsAttention: true, ... }
  * - 退出码 3：失败（stderr 文本）
- * 其中 draftVerified / draftUrlUnchanged 仅在含草稿校验逻辑（#42 修复）的 App 上输出。
+ * 其中草稿状态字段仅在含草稿核验逻辑（#42 修复）的 App 上输出。
  */
 
 const { spawn } = require("child_process");

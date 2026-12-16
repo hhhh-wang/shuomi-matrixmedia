@@ -35,6 +35,10 @@ const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36 MicroMessenger/7.0.20.1781(0x6700143B) NetType/WIFI MiniProgramEnv/Windows WindowsWechat/WMPF";
 
 function readCredential() {
+  if (!fs.existsSync(CREDENTIAL_FILE)) {
+    console.log(`[跳过] 无凭证文件 ${CREDENTIAL_FILE}，跳过视频号真实接口探针`);
+    process.exit(0);
+  }
   const creds = loadEnvCreds(CREDENTIAL_FILE);
   requireKeys(
     creds,

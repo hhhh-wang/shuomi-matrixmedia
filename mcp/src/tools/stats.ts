@@ -2,6 +2,7 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { runCli } from '../runner.js';
 
 const PLATFORM_ENUM = ['dy', 'sph', 'blbl', 'bjh', 'tt', 'ks', 'xhs'] as const;
+const PHONE_DESCRIPTION = 'Full account phone (分组名-账号名), or group name for a single account on this platform';
 
 function fmt(result: { exitCode: number; lastJson: unknown; stderr: string }): string {
   const text = result.lastJson
@@ -23,7 +24,7 @@ export const getAccountStatsTool: Tool = {
   inputSchema: {
     type: 'object',
     properties: {
-      phone: { type: 'string', description: 'Account group name (媒体平台管理中的分组名)' },
+      phone: { type: 'string', description: PHONE_DESCRIPTION },
       platform: { type: 'string', enum: PLATFORM_ENUM, description: 'Platform code' },
     },
     required: ['phone', 'platform'],
@@ -44,12 +45,12 @@ export async function handleGetAccountStats(args: Record<string, unknown>): Prom
 export const syncAccountStatsTool: Tool = {
   name: 'sync_account_stats',
   description:
-    'Collect the latest stats of one MatrixMedia account (group × platform) from the platform ' +
+    'Collect the latest stats of one MatrixMedia account from the platform ' +
     'using its logged-in session, and persist to the local snapshot. Requires the account to be logged in the GUI.',
   inputSchema: {
     type: 'object',
     properties: {
-      phone: { type: 'string', description: 'Account group name' },
+      phone: { type: 'string', description: PHONE_DESCRIPTION },
       platform: { type: 'string', enum: PLATFORM_ENUM, description: 'Platform code' },
     },
     required: ['phone', 'platform'],
@@ -75,7 +76,7 @@ export const getWorkStatsTool: Tool = {
   inputSchema: {
     type: 'object',
     properties: {
-      phone: { type: 'string', description: 'Account group name' },
+      phone: { type: 'string', description: PHONE_DESCRIPTION },
       platform: { type: 'string', enum: PLATFORM_ENUM, description: 'Platform code' },
       title: { type: 'string', description: 'Full video title (exact match)' },
     },

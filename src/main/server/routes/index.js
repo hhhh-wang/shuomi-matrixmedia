@@ -127,6 +127,7 @@ router.post("/publish", async function (req, res) {
 /* ---------------- 数据统计（采集层） ---------------- */
 
 const { PLATFORM_ALIASES } = require("../../../shared/publishPlatforms.js");
+const { resolveStatsAccount } = require("../../services/dataStats/identity.js");
 
 const STATS_PLATFORMS = new Set([
   "抖音",
@@ -161,7 +162,7 @@ router.get("/stats", function (req, res) {
   }
   try {
     const store = require("../../services/dataStats/store.js");
-    const acc = store.readAccount(phone, pt);
+    const acc = store.readAccount(resolveStatsAccount(phone, pt), pt);
     const dates = Object.keys(acc.daily || {}).sort();
     const latestDate = dates.length ? dates[dates.length - 1] : null;
     res.json({
@@ -192,31 +193,21 @@ router.post("/stats/sync", async function (req, res) {
     });
   }
   const startedAt = Date.now();
+  const account = resolveStatsAccount(phone, pt);
+  if (account.ambiguous) {
+    return res.status(400).json({ success: false, message: "该分组有多个账号，请传入完整的分组名-账号名" });
+  }
   try {
     const { collectAccount } = require("../../services/dataStats/collector.js");
     const store = require("../../services/dataStats/store.js");
-    // 与登录窗口同一套 partition 规则：优先按账号记录的 accountKey（新分组模型），
-    // 未命中记录时回退历史「phone "-" 前缀」规则，否则带 "-" 的账号读不到登录态
-    const { resolveTaskPartition } = await import(
-      "../../services/accountLookup.js"
-    );
-    const data = await collectAccount({
-      partition: resolveTaskPartition({ phone, pt }),
-      platform: pt,
-    });
-    store.mergeDaily(phone, pt, data.overview, data.fansHistory);
-    store.mergeWorks(phone, pt, data.works);
-    store.writeMeta(phone, pt, {
-      lastCollectAt: Date.now(),
-      lastError: "",
-      workCount: data.works.length,
-    });
+    const data = await collectAccount(account);
+    store.saveCollection(account, data);
     store.appendCollectLog({
       startedAt,
       finishedAt: Date.now(),
       cancelled: false,
       results: [
-        { group: phone, platform: pt, success: true, workCount: data.works.length },
+        { ...account, success: true, workCount: data.works.length },
       ],
     });
     res.json({
@@ -231,12 +222,12 @@ router.post("/stats/sync", async function (req, res) {
     const message = String((error && error.message) || error);
     try {
       const store = require("../../services/dataStats/store.js");
-      store.writeMeta(phone, pt, { lastCollectAt: Date.now(), lastError: message });
+      store.writeMeta(account, pt, { lastCollectAt: Date.now(), lastError: message });
       store.appendCollectLog({
         startedAt,
         finishedAt: Date.now(),
         cancelled: false,
-        results: [{ group: phone, platform: pt, success: false, error: message }],
+        results: [{ ...account, success: false, error: message }],
       });
     } catch (_) { /* ignore */ }
     res.status(200).json({ success: false, group: phone, platform: pt, error: message });
@@ -258,7 +249,7 @@ router.get("/stats/work", function (req, res) {
   try {
     const store = require("../../services/dataStats/store.js");
     const { findWorkByTitle } = require("../../../shared/workStatsMatch.js");
-    const { works } = store.readAccount(phone, pt);
+    const { works } = store.readAccount(resolveStatsAccount(phone, pt), pt);
     const hit = findWorkByTitle(works, title);
     if (!hit) {
       return res.json({

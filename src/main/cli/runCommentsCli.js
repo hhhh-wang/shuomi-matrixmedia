@@ -161,7 +161,7 @@ export async function runCommentsCli({
     // 注意：works.json 的抖音 workId 有 JS 大整数精度丢失（…018 → …000），
     // 评论侧 aweme_id 为字符串无损 —— join 键做 Number 归一化对齐两侧。
     try {
-      const worksData = statsStore.readWorks(phone, platform) || { works: [] };
+      const worksData = statsStore.readWorks({ partition }, platform) || { works: [] };
       const titleMap = new Map();
       for (const w of worksData.works || []) {
         const id = String(w.workId || "");

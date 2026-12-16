@@ -51,6 +51,10 @@ const COMMON_QUERY =
   "&tmid=NaN";
 
 function readCookie() {
+  if (!fs.existsSync(CREDENTIAL_FILE)) {
+    console.log(`[跳过] 无凭证文件 ${CREDENTIAL_FILE}，跳过哔哩哔哩真实接口探针`);
+    process.exit(0);
+  }
   const creds = loadEnvCreds(CREDENTIAL_FILE);
   requireKeys(creds, ["COOKIE"], CREDENTIAL_FILE);
   return creds.COOKIE;

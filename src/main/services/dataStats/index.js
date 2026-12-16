@@ -12,6 +12,7 @@
 
 const { ipcMain } = require("electron");
 const { collectAccount } = require("./collector");
+const { resolveStatsAccount } = require("./identity");
 const store = require("./store");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,13 +27,14 @@ async function collectAccounts(accounts, sender) {
   for (let i = 0; i < total; i++) {
     if (cancelled) break;
     const acc = accounts[i];
+    const { group, platform, partition, accountName } = acc;
+    const identity = { group, platform, partition, accountName };
     const progress = (status, extra = {}) => {
       try {
         sender.send("stats:progress", {
           index: i,
           total,
-          group: acc.group,
-          platform: acc.platform,
+          ...identity,
           status,
           ...extra,
         });
@@ -46,29 +48,21 @@ async function collectAccounts(accounts, sender) {
         partition: acc.partition,
         platform: acc.platform,
       });
-      store.mergeDaily(acc.group, acc.platform, data.overview, data.fansHistory);
-      store.mergeWorks(acc.group, acc.platform, data.works);
-      store.writeMeta(acc.group, acc.platform, {
-        lastCollectAt: Date.now(),
-        lastError: "",
-        workCount: data.works.length,
-      });
+      store.saveCollection(acc, data);
       results.push({
-        group: acc.group,
-        platform: acc.platform,
+        ...identity,
         success: true,
         workCount: data.works.length,
       });
       progress("success");
     } catch (err) {
       const message = (err && err.message) || String(err);
-      store.writeMeta(acc.group, acc.platform, {
+      store.writeMeta(acc, acc.platform, {
         lastCollectAt: Date.now(),
         lastError: message,
       });
       results.push({
-        group: acc.group,
-        platform: acc.platform,
+        ...identity,
         success: false,
         error: message,
       });
@@ -108,12 +102,13 @@ function registerDataStatsIpc() {
   });
 
   ipcMain.handle("stats:get-data", async (_event, args) => {
-    const { group, platform } = args || {};
-    return store.readAccount(group, platform);
+    const { group, platform, partition } = args || {};
+    const account = partition ? { group, platform, partition } : resolveStatsAccount(group, platform);
+    return store.readAccount(account, platform);
   });
 
-  ipcMain.handle("stats:get-overview", async () => {
-    return store.readOverview();
+  ipcMain.handle("stats:get-overview", async (_event, args) => {
+    return store.readOverview(args && args.partitions);
   });
 
   ipcMain.handle("stats:get-logs", async () => {
@@ -155,13 +150,7 @@ function registerDataStatsIpc() {
       try {
         const data = await collectAccount({ partition, platform });
         // 顺带落库（与「同步数据」同效果）
-        store.mergeDaily(group, platform, data.overview, data.fansHistory);
-        store.mergeWorks(group, platform, data.works);
-        store.writeMeta(group, platform, {
-          lastCollectAt: Date.now(),
-          lastError: "",
-          workCount: data.works.length,
-        });
+        store.saveCollection({ group, platform, partition }, data);
         const byTitle = new Map();
         for (const w of data.works || []) {
           const key = normalizeTitle(w.title);
