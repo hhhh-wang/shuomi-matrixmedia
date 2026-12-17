@@ -34,7 +34,7 @@ function migrateLegacyDataIfNeeded(legacyDir, dataDir) {
       fs.cpSync(from, to, { recursive: true });
     }
   } catch (e) {
-    console.error("MatrixMedia: 迁移历史数据到文档目录失败", e);
+console.error("硕米矩阵: 迁移历史数据到文档目录失败", e);
   }
 }
 

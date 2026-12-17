@@ -3,7 +3,7 @@
     <div class="page-header">
       <h1 class="page-title">项目详情</h1>
       <p class="page-desc">
-        矩媒 MatrixMedia v{{ appVersion }} —
+        硕米矩阵 v{{ appVersion }} —
         多平台视频矩阵发布与批量分发工具（Electron + CLI + HTTP + MCP）
       </p>
     </div>
@@ -24,17 +24,7 @@
         @click="activeTab = 'ai'"
         >🤖 AI 设置</el-button
       >
-      <el-button
-        class="canvas-tab"
-        icon="el-icon-connection"
-        :aria-pressed="activeTab === 'canvas'"
-        :type="activeTab === 'canvas' ? 'primary' : 'info'"
-        @click="activeTab = 'canvas'"
-        >硕米TV 连接</el-button
-      >
     </div>
-
-    <canvas-settings v-if="activeTab === 'canvas'" />
 
     <!-- Tab: AI 设置（API Key 管理，供发布页 AI 生成标题/正文/标签使用） -->
     <div v-if="activeTab === 'ai'">
@@ -61,6 +51,7 @@
           <span>项目概览</span>
         </div>
         <ul class="overview-list">
+          <li>源作者：硕米</li>
           <li>
             支持 GUI 图形界面、CLI 命令行、内置 HTTP API、MCP Server
             四种接入方式
@@ -73,6 +64,18 @@
           </li>
           <li>MCP Server 通过 stdio 调用 CLI 子进程，不直接请求 HTTP</li>
         </ul>
+        <p class="section-tip">
+          GitHub 地址：
+          <el-link type="primary" href="https://github.com/hhhh-wang/shuomi-matrixmedia" target="_blank">
+            github.com/hhhh-wang/shuomi-matrixmedia
+          </el-link>
+        </p>
+        <p class="section-tip">
+          上游项目：
+          <el-link type="primary" href="https://github.com/hanliang97/MatrixMedia" target="_blank">
+            MatrixMedia
+          </el-link>
+        </p>
       </el-card>
 
       <el-card class="section-card" shadow="never">
@@ -360,11 +363,10 @@ import packageInfo from "../../../../package.json";
 import { ipcRenderer } from "electron";
 import { VIDEO_PUBLISH_PLATFORM_DOCS } from "../../../shared/publishPlatforms.js";
 import AiSettingsCard from "@/components/ai/AiSettingsCard.vue";
-import CanvasSettings from "@/components/canvas/CanvasSettings.vue";
 
 export default {
   name: "ProjectDetail",
-  components: { AiSettingsCard, CanvasSettings },
+  components: { AiSettingsCard },
   data() {
     const videoPlatforms = VIDEO_PUBLISH_PLATFORM_DOCS.map((item) => ({
       code: item.code,
@@ -381,7 +383,7 @@ export default {
       telemetryLoaded: false,
       videoPlatforms,
       httpRoutes: [
-        { method: "GET", path: "/", desc: "返回 MatrixMedia API 欢迎页" },
+        { method: "GET", path: "/", desc: "返回硕米矩阵 API 欢迎页" },
         {
           method: "GET",
           path: "/platforms",
@@ -850,7 +852,7 @@ export default async function (page, data, window, event) {
     activeTab: {
       get() {
         const tab = this.$route.query.tab;
-        return ["dev", "ai", "canvas"].includes(tab) ? tab : "docs";
+        return ["dev", "ai"].includes(tab) ? tab : "docs";
       },
       set(tab) {
         if (this.activeTab === tab) return;
@@ -888,7 +890,7 @@ export default async function (page, data, window, event) {
       }
     },
     openGitHubRepo() {
-      window.open("https://github.com/hanliang97/MatrixMedia", "_blank");
+      window.open("https://github.com/hhhh-wang/shuomi-matrixmedia", "_blank");
     },
   },
 };

@@ -52,7 +52,7 @@ function cliQrDebugEnabled() {
 
 function cliQrDebugLog(...args) {
   if (!cliQrDebugEnabled()) return;
-  console.error("[MatrixMedia][cli-qr][sph]", ...args);
+console.error("[硕米矩阵][cli-qr][sph]", ...args);
 }
 
 function stripAnsi(s) {

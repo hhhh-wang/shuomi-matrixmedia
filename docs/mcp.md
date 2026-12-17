@@ -1,6 +1,6 @@
 # MCP Server 说明
 
-仓库内置 `mcp/` 子包，实现了 [Model Context Protocol](https://modelcontextprotocol.io) Server，让支持 MCP 的 AI 工具**无需 shell 调用**即可直接操作 MatrixMedia。
+仓库内置 `mcp/` 子包，实现了 [Model Context Protocol](https://modelcontextprotocol.io) Server，让支持 MCP 的 AI 工具**无需 shell 调用**即可直接操作硕米矩阵。
 
 MCP **不直接请求 HTTP**，而是通过 stdio transport 接收 tool 调用，内部 `spawn` CLI 子进程完成实际操作。
 
@@ -14,7 +14,7 @@ cd mcp && npm install && npm run build
 
 ## 配置 AI 工具
 
-MCP Server 按以下顺序寻找 MatrixMedia：环境变量 `MATRIXMEDIA_BIN`（可执行文件绝对路径）→ PATH 中的 `matrixmedia` →
+MCP Server 按以下顺序寻找硕米矩阵：环境变量 `MATRIXMEDIA_BIN`（可执行文件绝对路径）→ PATH 中的 `matrixmedia` →
 默认安装位置（macOS `/Applications/matrixmedia.app`、Windows `%LOCALAPPDATA%\Programs\matrixmedia`、Linux `/opt/matrixmedia`）→
 `MATRIXMEDIA_DIR` 指向的源码仓库（开发模式）。已安装桌面端时无需设置任何环境变量；以下示例为源码开发模式，
 `MATRIXMEDIA_DIR` 设为本仓库根目录的绝对路径。

@@ -235,7 +235,7 @@ function safeUnlink(filePath) {
     }
   } catch (e) {
     console.warn(
-      "MatrixMedia: 清理临时视频失败:",
+"硕米矩阵: 清理临时视频失败:",
       filePath,
       e && e.message ? e.message : e
     );
@@ -258,7 +258,7 @@ export function unlinkWithRetry(filePath, attempts = 4, delayMs = 60) {
         left -= 1;
         if (left <= 0 || !RETRYABLE_UNLINK_CODES.has(err.code)) {
           console.warn(
-            "MatrixMedia: 清理临时视频失败:",
+"硕米矩阵: 清理临时视频失败:",
             filePath,
             err && err.message ? err.message : err
           );

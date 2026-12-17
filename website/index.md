@@ -1,16 +1,16 @@
 ---
 layout: home
-title: 矩媒 MatrixMedia
+title: 硕米矩阵
 titleTemplate: 自媒体矩阵批量发布工具
 description: 开源自媒体矩阵工具。多平台批量发布，支持 GUI、CLI、HTTP API 与 MCP，便于脚本与 AI 智能体编排。
 
 hero:
-  name: 矩媒 MatrixMedia
+  name: 硕米矩阵
   text: 自媒体 · 矩阵 · 批量
   tagline: 多平台视频矩阵发布与批量分发工具（Electron + CLI）。一次准备内容，批量分发到抖音、快手、小红书、视频号、B站等账号矩阵；并提供 CLI、HTTP API 与 MCP，方便脚本与 AI 编排。
   image:
     src: /logo.png
-    alt: 矩媒 MatrixMedia
+    alt: 硕米矩阵
   actions:
     - theme: brand
       text: 快速开始
@@ -75,7 +75,7 @@ features:
   <img alt="GitHub stars" src="https://img.shields.io/github/stars/hanliang97/MatrixMedia?style=for-the-badge&logo=github" />
 </a>
 
-查看增长曲线：[Star History · MatrixMedia](https://www.star-history.com/#hanliang97/MatrixMedia&Date&legend=top-left)
+查看增长曲线：[Star History · 硕米矩阵](https://www.star-history.com/#hanliang97/MatrixMedia&Date&legend=top-left)
 
 <!-- redeploy trigger: 2026-08-06T12:11:55Z -->
 <!-- clean redeploy: 2026-08-06T12:52:59Z -->

@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="./lib/icons/icon.png" alt="MatrixMedia · 矩媒" width="128" />
+  <img src="./lib/icons/icon.png" alt="硕米矩阵" width="128" />
 </p>
 
-<h1 align="center">矩媒 MatrixMedia</h1>
+<h1 align="center">硕米矩阵</h1>
 
-> **自媒体 · 矩阵 · 批量** — 多平台视频矩阵发布与批量分发工具（Electron + CLI）
+> **自媒体 · 矩阵 · 批量** — 硕米矩阵是一款多平台视频矩阵发布与批量分发工具，支持 Electron GUI 与 CLI。
 
 <p align="center">
   <img src="./src/renderer/layout/components/Sidebar/ptcion/dy.png" alt="抖音" width="36" />&nbsp;&nbsp;
@@ -32,7 +32,7 @@
 
 ## 关键词（便于搜索）
 
-自媒体、自媒体矩阵、矩阵发布、矩阵运营、内容矩阵、视频矩阵、多平台矩阵、跨平台发布、批量发布、批量上传、批量分发、一键发布、多账号发布、多平台发布、本地视频发布、短视频矩阵、内容分发、账号矩阵、自动化发布、CLI 批量、命令行发布、无头发布、智能体编排、OpenClaw、MCP 发布、抖音矩阵、快手矩阵、小红书矩阵、百家号矩阵、哔哩哔哩矩阵、头条矩阵、视频号矩阵、番茄视频、番茄视频矩阵、MatrixMedia、矩媒、pubtw
+自媒体、自媒体矩阵、矩阵发布、矩阵运营、内容矩阵、视频矩阵、多平台矩阵、跨平台发布、批量发布、批量上传、批量分发、一键发布、多账号发布、多平台发布、本地视频发布、短视频矩阵、内容分发、账号矩阵、自动化发布、CLI 批量、命令行发布、无头发布、智能体编排、OpenClaw、MCP 发布、抖音矩阵、快手矩阵、小红书矩阵、百家号矩阵、哔哩哔哩矩阵、头条矩阵、视频号矩阵、番茄视频、番茄视频矩阵、硕米矩阵、pubtw
 
 ## <strong>📺 [教程视频](https://www.bilibili.com/video/BV1fiX5BzEb7)</strong>
 
@@ -80,7 +80,7 @@
 
 ### MCP Server（Claude Desktop / Cursor / Cline 原生接入）
 
-仓库内置 `mcp/` 子包，实现了 [Model Context Protocol](https://modelcontextprotocol.io) Server，让支持 MCP 的 AI 工具**无需 shell 调用**即可直接操作 MatrixMedia。
+仓库内置 `mcp/` 子包，实现了 [Model Context Protocol](https://modelcontextprotocol.io) Server，让支持 MCP 的 AI 工具**无需 shell 调用**即可直接操作硕米矩阵。
 
 **第一步：构建 MCP Server**
 
@@ -312,7 +312,7 @@ alias mm='/Applications/matrixmedia.app/Contents/MacOS/matrixmedia'
 
 ### macOS：提示“已损坏，无法打开”
 
-macOS 分发 `x64` 与 `arm64` 两套安装包。**Apple Silicon（M1/M2/M3/M4 芯片）请用 `MatrixMedia-<version>-mac-arm64.dmg`**。若提示“已损坏，无法打开”，通常不是安装包真的损坏，而是 macOS Gatekeeper 对未签名 / 未公证应用的拦截。
+macOS 分发 `x64` 与 `arm64` 两套安装包。**Apple Silicon（M1/M2/M3/M4 芯片）请用 `硕米矩阵-<version>-mac-arm64.dmg`**。若提示“已损坏，无法打开”，通常不是安装包真的损坏，而是 macOS Gatekeeper 对未签名 / 未公证应用的拦截。
 
 临时处理方式（拖进「应用程序」后执行一次即可，之后双击正常打开）：
 

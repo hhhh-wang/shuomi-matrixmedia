@@ -1,6 +1,6 @@
 ---
 title: HTTP API
-description: 矩媒 MatrixMedia 本机 HTTP API：GUI 启动后通过 30088 端口发布视频、查询平台与读写本地数据。
+description: 硕米矩阵本机 HTTP API：GUI 启动后通过 30088 端口发布视频、查询平台与读写本地数据。
 ---
 
 # 内置 HTTP API
@@ -15,7 +15,7 @@ description: 矩媒 MatrixMedia 本机 HTTP API：GUI 启动后通过 30088 端�
 
 | 方法 | 路径                   | 说明                                              |
 | ---- | ---------------------- | ------------------------------------------------- |
-| GET  | `/`                    | 返回 `MatrixMedia API` 欢迎页                     |
+| GET  | `/`                    | 返回 `硕米矩阵 API` 欢迎页                     |
 | GET  | `/platforms`           | 返回 HTTP 支持的全部视频平台列表（JSON）          |
 | GET  | `/creative-statements` | 返回各平台支持的创作声明选项（对齐 GUI 批量设置） |
 | POST | `/changeData`          | 读写本地 JSON 数据（账号树、发布历史等）          |

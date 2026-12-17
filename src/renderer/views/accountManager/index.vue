@@ -23,6 +23,8 @@
       </div>
     </div>
 
+    <CanvasAssetGallery requester-key="gallery-account-manager" />
+
     <el-card class="section-card" shadow="never">
       <div slot="header" class="card-header">
         <span>账号登录</span>
@@ -209,6 +211,7 @@ import { ipcRenderer } from "electron";
 import ptConfig from "@/utils/configUrl";
 import dataRequest from "@/utils/dataRequest";
 import openLoginWindow from "@/utils/openLoginWindow";
+import CanvasAssetGallery from "@/components/canvas/CanvasAssetGallery.vue";
 import { usePermissionStore } from "@/store/permission";
 import {
   normalizeAccountProxy,
@@ -227,6 +230,7 @@ import {
 import { isXhsPlatform } from "../../../shared/xhsPublishPolicy.js";
 
 export default {
+  components: { CanvasAssetGallery },
   data() {
     return {
       ptConfig,

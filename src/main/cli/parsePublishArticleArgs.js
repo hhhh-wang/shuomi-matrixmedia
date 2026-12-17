@@ -197,7 +197,7 @@ export function parsePublishArticleArgs(subArgv) {
   }
 
   if (out.show) {
-    console.warn("MatrixMedia: CLI publish-article 不显示浏览器窗口，已忽略 --show。");
+console.warn("硕米矩阵: CLI publish-article 不显示浏览器窗口，已忽略 --show。");
     out.show = false;
   }
 

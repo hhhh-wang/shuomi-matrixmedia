@@ -143,12 +143,45 @@ function positive(value) {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+const THUMBNAIL_LIMIT_BYTES = 512 * 1024;
+
+function safeThumbnailDataUrl(asset, data, meta) {
+  const candidates = [
+    asset?.thumbnailDataUrl,
+    asset?.coverDataUrl,
+    data?.thumbnailDataUrl,
+    data?.coverDataUrl,
+    data?.dataUrl,
+    meta?.thumbnailDataUrl,
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || candidate.length > THUMBNAIL_LIMIT_BYTES * 2) continue;
+    const match = /^data:image\/(png|jpe?g|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(candidate);
+    if (!match || match[2].length % 4 !== 0) continue;
+
+    const bytes = Buffer.from(match[2], "base64");
+    if (bytes.length === 0 || bytes.length > THUMBNAIL_LIMIT_BYTES || bytes.toString("base64") !== match[2]) continue;
+
+    const type = match[1].toLowerCase().replace("jpg", "jpeg");
+    const png = type === "png" && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const jpeg = type === "jpeg" && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    const gif = type === "gif" && ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii"));
+    const webp = type === "webp" && bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+      bytes.subarray(8, 12).toString("ascii") === "WEBP";
+    if (png || jpeg || gif || webp) return `data:image/${type};base64,${match[2]}`;
+  }
+
+  return "";
+}
+
 function toAsset(asset, detail = false) {
   if (!isCanvasId(asset?.id) || !KINDS.includes(asset.kind)) throw invalidResponse();
   const data = asset.data || {};
   const meta = asset.metadata || {};
   const key = text(data.storageKey);
   const resourceId = resourceIdFromStorageKey(key);
+  const thumbnailDataUrl = safeThumbnailDataUrl(asset, data, meta);
   // 素材自身的 draft、review 等标记描述审核流程，下载前仍要向资源服务确认就绪状态。
   const state = data.resourceStatus || asset.resourceStatus || data.status || asset.status;
   let status = ["pending", "failed", "deleted", "unsynced"].includes(state) ? state : "ready";
@@ -167,6 +200,7 @@ function toAsset(asset, detail = false) {
     status,
     statusText: STATUS_TEXT[status],
   };
+  if (thumbnailDataUrl) result.thumbnailDataUrl = thumbnailDataUrl;
   if (!detail) return result;
 
   result.description = text(asset.description || data.description || meta.description || asset.note);
@@ -233,21 +267,23 @@ export function createCanvasClient({ net, session, config }) {
     return toAsset(asset, true);
   }
 
-  async function access(resourceId, downloadName, { signal } = {}) {
+  async function requestAccess(resourceId, purpose, variant, downloadName, signal) {
     if (typeof resourceId !== "string" || !resourceIdFromStorageKey(`resource:${resourceId}`)) {
       throw canvasError("UNSYNCED");
     }
     if (typeof downloadName !== "string" || /[\r\n\0]/.test(downloadName)) throw canvasError("INVALID");
     const { items } = await request("/resources/access", {
       signal,
-      body: [{ resourceId, purpose: "download", variant: "original", downloadName }],
+      body: [{ resourceId, purpose, variant, ...(downloadName ? { downloadName } : {}) }],
     });
     if (!Array.isArray(items) || items.length !== 1 || items[0]?.resourceId !== resourceId) throw invalidResponse();
     const item = items[0];
     if (item.error) throw apiError(item.error);
     const signed = item.access;
-    if (!text(signed?.url) || (signed.resourceId && signed.resourceId !== resourceId) ||
-        (signed.actualVariant && signed.actualVariant !== "original")) throw invalidResponse();
+    const validVariant = variant === "thumbnail"
+      ? ["thumbnail", "original"].includes(signed?.actualVariant)
+      : !signed?.actualVariant || signed.actualVariant === "original";
+    if (!text(signed?.url) || (signed.resourceId && signed.resourceId !== resourceId) || !validVariant) throw invalidResponse();
     let url;
     try { url = new URL(signed.url, apiUrl + "/"); } catch (_) { throw invalidResponse(); }
     if (url.username || url.password || !["http:", "https:"].includes(url.protocol)) throw invalidResponse();
@@ -258,8 +294,17 @@ export function createCanvasClient({ net, session, config }) {
       expiresAt: text(signed.expiresAt) || null,
       refreshAt: text(signed.refreshAt),
       actualVariant: text(signed.actualVariant),
+      fallbackReason: text(signed.fallbackReason),
     };
   }
 
-  return { sessionUser, logout, list, detail, access };
+  function access(resourceId, downloadName, { signal } = {}) {
+    return requestAccess(resourceId, "download", "original", downloadName, signal);
+  }
+
+  function thumbnail(resourceId, { signal } = {}) {
+    return requestAccess(resourceId, "display", "thumbnail", "", signal);
+  }
+
+  return { sessionUser, logout, list, detail, access, thumbnail };
 }

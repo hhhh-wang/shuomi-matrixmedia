@@ -12,6 +12,7 @@ import {
   CANVAS_CACHE_LIMITS,
   cleanupCanvasPartials,
   downloadCanvasResource,
+  downloadCanvasThumbnail,
 } from "./canvasResourceDownload.js";
 
 let shutdown;
@@ -27,9 +28,42 @@ function requireFields(value, allowed) {
   }
 }
 
+function requesterKeyOf(value) {
+  const requesterKey = value === undefined ? "default" : value;
+  if (typeof requesterKey !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(requesterKey)) {
+    throw canvasError("INVALID", "硕米TV请求标识无效。");
+  }
+  return requesterKey;
+}
+
+async function listAssetsWithThumbnails(api, query, { signal, apiUrl, cacheDir, session, net, thumbnail }) {
+  const result = await api.list(query, { signal });
+  const assets = result.assets.slice();
+  const eligible = assets.filter((asset) =>
+    ["image", "video"].includes(asset.kind) && asset.status === "ready" && asset.resourceId && !asset.thumbnailDataUrl
+  );
+
+  for (let index = 0; index < eligible.length; index += 4) {
+    const batch = eligible.slice(index, index + 4);
+    await Promise.all(batch.map(async (asset) => {
+      try {
+        const thumbnailDataUrl = await thumbnail({
+          client: api, asset, apiUrl, cacheDir, session, net, signal,
+        });
+        if (thumbnailDataUrl) asset.thumbnailDataUrl = thumbnailDataUrl;
+      } catch (error) {
+        if (signal.aborted || error.code === "CANCELLED" || error.code === "AUTH_EXPIRED") throw error;
+        asset.thumbnailError = true;
+      }
+    }));
+  }
+
+  return { ...result, assets };
+}
+
 export function registerCanvasIpc(ipcMain, {
   mainWindow, app, BrowserWindow, session, net, shell, devOrigins,
-  clientFactory = createCanvasClient, download = downloadCanvasResource,
+  clientFactory = createCanvasClient, download = downloadCanvasResource, thumbnail = downloadCanvasThumbnail,
 }) {
   const userData = app.getPath("userData");
   const store = createCanvasConnectionStore({ filePath: path.join(userData, "canvas-connection.json") });
@@ -144,15 +178,18 @@ export function registerCanvasIpc(ipcMain, {
     return changing;
   }
 
-  function assetRequest(kind, action) {
+  function assetRequest(operationKey, action) {
     const config = store.read();
     if (!verifiedUser || verifiedUser !== config.userId) throw canvasError("AUTH_EXPIRED");
-    const previous = operations.get(kind);
-    if (kind === "download" && previous) throw canvasError("BUSY", "已有素材正在下载，请稍后再试。");
+    const previous = operations.get(operationKey);
+    if (operationKey.endsWith(":download") &&
+        Array.from(operations.keys()).some((key) => key.endsWith(":download"))) {
+      throw canvasError("BUSY", "已有素材正在下载，请稍后再试。");
+    }
     previous?.controller.abort();
     const controller = new AbortController();
     const { signal } = controller;
-    const result = action(client(config), signal, config.apiUrl).then((value) => {
+    const result = action(client(config), signal, config.apiUrl, config.userId).then((value) => {
       if (signal.aborted) throw canvasError("CANCELLED");
       return value;
     }).catch((error) => {
@@ -163,9 +200,9 @@ export function registerCanvasIpc(ipcMain, {
       }
       throw error;
     }).finally(() => {
-      if (operations.get(kind)?.controller === controller) operations.delete(kind);
+      if (operations.get(operationKey)?.controller === controller) operations.delete(operationKey);
     });
-    operations.set(kind, { controller, result });
+    operations.set(operationKey, { controller, result });
     return result;
   }
 
@@ -182,7 +219,7 @@ export function registerCanvasIpc(ipcMain, {
     check: checkSession,
     async login() {
       const config = store.read();
-      if (!config.siteUrl) throw canvasError("INVALID", "请先在项目详情中配置硕米TV地址。");
+      if (!config.siteUrl) throw canvasError("INVALID", "请先在“添加自媒体账号”中的硕米TV连接设置里填写网页地址。");
       const result = await login.open(config);
       if (!result.connected) return { ...disconnected(true), cancelled: true };
       return checkSession();
@@ -198,20 +235,32 @@ export function registerCanvasIpc(ipcMain, {
       return {};
     },
     list(query) {
-      requireFields(query, ["kind", "page", "pageSize", "q"]);
-      return assetRequest("list", (api, signal) => api.list(query, { signal }));
+      requireFields(query, ["kind", "page", "pageSize", "q", "requesterKey"]);
+      const requesterKey = requesterKeyOf(query.requesterKey);
+      const { requesterKey: _requesterKey, ...listQuery } = query;
+      return assetRequest(`requester:${requesterKey}:list:${query.kind}`, (api, signal, apiUrl) =>
+        listAssetsWithThumbnails(api, listQuery, { signal, apiUrl, cacheDir, session: canvasSession, net, thumbnail })
+      );
     },
     detail(id) {
-      if (!isCanvasId(id)) throw canvasError("INVALID");
-      return assetRequest("detail", (api, signal) => api.detail(id, { signal }));
+      const detailRequest = typeof id === "string" ? { id } : id;
+      requireFields(detailRequest, ["id", "requesterKey"]);
+      const { id: assetId } = detailRequest;
+      const requesterKey = requesterKeyOf(detailRequest.requesterKey);
+      if (!isCanvasId(assetId)) throw canvasError("INVALID");
+      return assetRequest(`requester:${requesterKey}:detail`, (api, signal) => api.detail(assetId, { signal }));
     },
-    download(id) {
+    download(input) {
+      const downloadRequest = typeof input === "string" ? { id: input } : input;
+      requireFields(downloadRequest, ["id", "requesterKey"]);
+      const { id } = downloadRequest;
+      const requesterKey = requesterKeyOf(downloadRequest.requesterKey);
       if (!isCanvasId(id)) throw canvasError("INVALID");
-      return assetRequest("download", async (api, signal, apiUrl) => {
+      return assetRequest(`requester:${requesterKey}:download`, async (api, signal, apiUrl, ownerId) => {
         await requireCache();
         const asset = await api.detail(id, { signal });
         const file = await download({
-          client: api, session: canvasSession, net, asset, apiUrl, signal, cacheDir,
+          client: api, session: canvasSession, net, asset, apiUrl, signal, cacheDir, ownerId,
           onProgress: ({ received, total }) => {
             if (!signal.aborted) notify("progress", { id, received, total });
           },
@@ -219,9 +268,18 @@ export function registerCanvasIpc(ipcMain, {
         return { ...asset, filePath: file.filePath, size: file.size, mime: file.mime };
       });
     },
-    async cancel() {
-      cancelAssets();
-      await Promise.allSettled(Array.from(operations.values(), (task) => task.result));
+    async cancel(input) {
+      let requesterKey;
+      if (input !== undefined) {
+        requireFields(input, ["requesterKey"]);
+        requesterKey = requesterKeyOf(input.requesterKey);
+      }
+      const prefix = requesterKey ? `requester:${requesterKey}:` : "";
+      const tasks = Array.from(operations.entries())
+        .filter(([key]) => !prefix || key.startsWith(prefix))
+        .map(([, task]) => task);
+      for (const task of tasks) task.controller.abort();
+      await Promise.allSettled(tasks.map((task) => task.result));
       return {};
     },
   };
@@ -234,7 +292,8 @@ export function registerCanvasIpc(ipcMain, {
             !isInternalAppUrl(event.senderFrame.url, policy)) throw canvasError("FORBIDDEN");
         if (stopped) throw canvasError("CANCELLED");
         if (changing) throw canvasError("BUSY", "硕米TV连接正在切换，请稍后重试。");
-        if (args.length !== argumentCount) throw canvasError("INVALID");
+        const validArgumentCount = name === "cancel" ? args.length <= 1 : args.length === argumentCount;
+        if (!validArgumentCount) throw canvasError("INVALID");
         return { ok: true, data: await handle(...args) };
       } catch (error) {
         const safe = isCanvasError(error) ? error : canvasError("INVALID", "硕米TV操作失败，请检查网络和本机设置。");

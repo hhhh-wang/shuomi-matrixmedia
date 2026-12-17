@@ -32,7 +32,7 @@ function cliQrDebugLog(...args) {
   ) {
     return;
   }
-  console.error("[MatrixMedia][cli-qr]", ...args);
+console.error("[硕米矩阵][cli-qr]", ...args);
 }
 
 const puppeteer = addExtra(puppeteerCore);

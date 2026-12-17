@@ -1,12 +1,13 @@
 "use strict";
 
 /**
- * 与 CI 产物命名规则一致（v0.6.1 起 artifactName 统一为 MatrixMedia-${version}-${os}-${arch}.${ext}）：
- *   Win x64:      MatrixMedia-0.6.1-win-x64.exe
- *   Mac x64:      MatrixMedia-0.6.1-mac-x64.dmg
- *   Mac arm64:    MatrixMedia-0.6.1-mac-arm64.dmg
+ * 与当前 CI 产物命名规则一致：
+ *   Win x64:      硕米矩阵-0.16.0-win-x64.exe
+ *   Mac x64:      硕米矩阵-0.16.0-mac-x64.dmg
+ *   Mac arm64:    硕米矩阵-0.16.0-mac-arm64.dmg
  *
- * 兼容历史命名（旧 Release 包仍可正常升级）：
+ * 兼容 MatrixMedia 产物名和旧版命名（已有 Release 包仍可正常升级）：
+ *   MatrixMedia-0.12.0-win-x64.exe / MatrixMedia-0.12.0-mac-x64.dmg
  *   旧 Win: Setup-0.6.0-win-x64.exe
  *   旧 Mac: 矩媒-0.6.0-arm64.dmg / 矩媒-0.6.0.dmg
  *

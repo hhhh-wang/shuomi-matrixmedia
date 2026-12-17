@@ -68,7 +68,21 @@
           :disabled="busy || row.status !== 'ready'"
           @click="select(row)"
         >
-          <i :class="icons[row.kind]" aria-hidden="true" />
+          <span class="asset-preview" :aria-label="previewLabel(row)">
+            <img
+              v-if="row.thumbnailDataUrl && thumbnailStates[assetKey(row)] !== 'failed'"
+              :src="row.thumbnailDataUrl"
+              alt=""
+              loading="lazy"
+              @load="setThumbnailState(assetKey(row), 'loaded')"
+              @error="setThumbnailState(assetKey(row), 'failed')"
+            >
+            <i v-else :class="icons[row.kind]" aria-hidden="true" />
+            <span v-if="row.thumbnailDataUrl && thumbnailStates[assetKey(row)] !== 'loaded' && thumbnailStates[assetKey(row)] !== 'failed'" class="preview-status">
+              预览加载中
+            </span>
+            <span v-else-if="thumbnailLabel(row)" class="preview-status">{{ thumbnailLabel(row) }}</span>
+          </span>
           <span class="name">{{ row.title || '未命名素材' }}</span>
           <span class="muted">{{ facts(row) }}</span>
           <span v-if="row.status !== 'ready'" class="unavailable">{{ row.statusText }}</span>
@@ -128,12 +142,14 @@ export default {
       keyword: "",
       rows: [],
       selected: null,
+      thumbnailStates: {},
       received: 0,
       expected: 0,
       loading: false,
       busy: false,
       error: "",
       sequence: 0,
+      requesterKey: "asset-picker",
     };
   },
   computed: {
@@ -178,29 +194,32 @@ export default {
       if (!this.offChange) return;
       this.sequence++;
       this.offChange();
-      this.offProgress();
+      this.offProgress?.();
       this.offChange = null;
+      this.offProgress = null;
       this.configuring = false;
-      if (this.busy || this.loading) canvasApi.cancel().catch(() => {});
+      if (this.busy || this.loading) canvasApi.cancel(this.requesterKey).catch(() => {});
       this.connection = {};
       this.rows = [];
+      this.thumbnailStates = {};
       this.selected = null;
+      this.loading = false;
+      this.busy = false;
+      this.received = 0;
+      this.expected = 0;
+      this.error = "";
       if (this.opener?.isConnected) this.opener.focus();
       this.opener = null;
     },
     configure() {
-      // 编辑器仍持有模态遮罩，切换路由会让设置页无法点击。在当前选图窗口完成连接。
-      if (this.imageOnly) {
-        this.configuring = true;
-        this.sequence++;
-        if (this.loading) canvasApi.cancel().catch(() => {});
-        this.loading = false;
-        this.$nextTick(() => this.$refs.back?.$el.focus());
-        return;
-      }
-      this.opener = null;
-      this.visible = false;
-      this.$router.push({ path: "/project-detail", query: { tab: "canvas" } });
+      this.configuring = true;
+      this.sequence++;
+      if (this.loading) canvasApi.cancel(this.requesterKey).catch(() => {});
+      this.loading = false;
+      this.rows = [];
+      this.thumbnailStates = {};
+      this.selected = null;
+      this.$nextTick(() => this.$refs.back?.$el.focus());
     },
     async backToImages() {
       this.configuring = false;
@@ -212,6 +231,7 @@ export default {
       const sequence = ++this.sequence;
       this.connection = {};
       this.rows = [];
+      this.thumbnailStates = {};
       this.selected = null;
       this.total = 0;
       this.error = "";
@@ -243,13 +263,17 @@ export default {
       const sequence = ++this.sequence;
       this.page = page;
       this.rows = [];
+      this.thumbnailStates = {};
       this.selected = null;
       this.error = "";
       this.loading = true;
       try {
-        const result = await canvasApi.list({ kind: this.kind, page, pageSize: this.pageSize, q: this.keyword });
+        const result = await canvasApi.list({
+          kind: this.kind, page, pageSize: this.pageSize, q: this.keyword, requesterKey: this.requesterKey,
+        });
         if (sequence !== this.sequence) return;
         this.rows = result.assets;
+        this.thumbnailStates = {};
         this.total = result.total;
         if (this.$refs.results) this.$refs.results.scrollTop = 0;
       } catch (error) {
@@ -274,7 +298,9 @@ export default {
       this.received = 0;
       this.expected = this.selected.size;
       try {
-        const data = kind === "text" ? await canvasApi.detail(id) : await canvasApi.download(id);
+        const data = kind === "text"
+          ? await canvasApi.detail(id, this.requesterKey)
+          : await canvasApi.download(id, this.requesterKey);
         if (sequence !== this.sequence || !this.visible) return;
         if (data.kind !== kind || data.status !== "ready") {
           this.error = "素材已变更，请重新检查后选择。";
@@ -312,6 +338,25 @@ export default {
       if (asset.size) items.push(this.bytes(asset.size));
       return items.join(" · ");
     },
+    setThumbnailState(id, state) {
+      this.$set(this.thumbnailStates, id, state);
+    },
+    assetKey(asset) {
+      return `${asset.kind}:${asset.id}`;
+    },
+    thumbnailLabel(asset) {
+      if (asset.thumbnailError) return "预览加载失败";
+      if (this.thumbnailStates[this.assetKey(asset)] === "failed") return "预览加载失败";
+      if (!asset.thumbnailDataUrl) return "暂无缩略图";
+      return "";
+    },
+    previewLabel(asset) {
+      if (asset.thumbnailError) return "预览加载失败";
+      if (this.thumbnailStates[this.assetKey(asset)] === "failed") return "预览加载失败";
+      if (asset.thumbnailDataUrl && this.thumbnailStates[this.assetKey(asset)] !== "loaded") return "预览加载中";
+      if (!asset.thumbnailDataUrl) return "暂无缩略图";
+      return "素材缩略图";
+    },
   },
 };
 </script>
@@ -346,7 +391,7 @@ export default {
 .asset-row {
   width: 100%;
   display: grid;
-  grid-template-columns: auto minmax(120px, 1fr) auto auto;
+  grid-template-columns: 72px minmax(120px, 1fr) auto auto auto;
   align-items: center;
   text-align: left;
   gap: 12px;
@@ -357,13 +402,37 @@ export default {
   color: var(--text);
   border: 0;
   border-bottom: 1px solid var(--line);
-  i { font-size: 18px; color: var(--text-2); }
+  > i { font-size: 18px; color: var(--text-2); }
   .name { overflow-wrap: anywhere; }
   &:disabled { cursor: default; color: var(--text-2); }
   &:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
   &[aria-pressed="true"], &:enabled:hover {
     background: var(--acc-soft);
     i { color: var(--acc); }
+  }
+}
+.asset-preview {
+  position: relative;
+  width: 64px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-soft);
+  color: var(--text-2);
+  img { width: 100%; height: 100%; object-fit: cover; }
+  > i { font-size: 20px; }
+  .preview-status {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 2px;
+    background: rgba(0, 0, 0, 0.62);
+    color: #fff;
+    font-size: 10px;
+    line-height: 1.2;
+    text-align: center;
   }
 }
 .muted, .unavailable { color: var(--text-2); font-size: 13px; }

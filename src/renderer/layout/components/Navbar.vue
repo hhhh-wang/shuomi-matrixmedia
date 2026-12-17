@@ -49,6 +49,9 @@
             @click="cycleTheme"
           />
         </el-tooltip>
+        <el-button size="small" @click="openCanvasSettings($event.currentTarget)">
+          硕米TV连接
+        </el-button>
         <el-button type="primary" size="small" @click="openAddDialog($event.currentTarget)">
           添加媒体账号
         </el-button>
@@ -181,12 +184,24 @@
         <el-button type="primary" :loading="adding" @click="addAccount">新增</el-button>
       </template>
     </el-dialog>
+    <el-dialog
+      :visible.sync="showCanvasDialog"
+      title="硕米TV连接"
+      width="min(760px, 94vw)"
+      append-to-body
+      :close-on-click-modal="false"
+      custom-class="canvas-connection-dialog"
+      @closed="restoreCanvasFocus"
+    >
+      <CanvasSettings />
+    </el-dialog>
   </div>
 </template>
 
 <script>
 import dataRequest from "@/utils/dataRequest";
 import ptConfig from "@/utils/configUrl";
+import CanvasSettings from "@/components/canvas/CanvasSettings.vue";
 import { usePermissionStore } from "@/store/permission";
 import { useActivityStore } from "@/store/activity";
 import {
@@ -207,9 +222,12 @@ import { resolveRouteModuleKey, workspacePath } from "../../../shared/routeModul
 
 export default {
   name: "Navbar",
+  components: { CanvasSettings },
   data() {
     return {
       adding: false,
+      showCanvasDialog: false,
+      canvasOpener: null,
       ptConfig,
       showDialog: false,
       groupOptions: [],
@@ -279,6 +297,14 @@ export default {
   },
   methods: {
     accountDisplayLabel,
+    openCanvasSettings(opener) {
+      this.canvasOpener = opener;
+      this.showCanvasDialog = true;
+    },
+    restoreCanvasFocus() {
+      if (this.canvasOpener && this.canvasOpener.isConnected) this.canvasOpener.focus();
+      this.canvasOpener = null;
+    },
     cycleTheme() {
       const appearance = readAppearance(localStorage);
       appearance.theme = nextTheme(appearance.theme);

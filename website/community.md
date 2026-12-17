@@ -1,6 +1,6 @@
 ---
 title: 社区 · 打开统计
-description: 矩媒 MatrixMedia 匿名打开次数统计看板（基于 GitHub Gist）。
+description: 硕米矩阵匿名打开次数统计看板（基于 GitHub Gist）。
 ---
 
 # 社区 · 打开统计
@@ -10,7 +10,7 @@ description: 矩媒 MatrixMedia 匿名打开次数统计看板（基于 GitHub G
   <a href="/feature-wall" class="community-tab">需求墙</a>
 </div>
 
-本页展示所有打开过 MatrixMedia Electron 应用的**匿名**统计数据。数据通过 GitHub API 从一个公开 Gist 读取，每次应用启动（GUI / CLI）会追加一条事件，**不做去重**，仅记录"打开"这一动作。**累计打开次数**为只增不减的真实总数；明细事件为滚动窗口，只保留最近 5000 条，用于计算"近 N 天"与各项分布。
+本页展示所有打开过硕米矩阵桌面应用的**匿名**统计数据。数据通过 GitHub API 从一个公开 Gist 读取，每次应用启动（GUI / CLI）会追加一条事件，**不做去重**，仅记录"打开"这一动作。**累计打开次数**为只增不减的真实总数；明细事件为滚动窗口，只保留最近 5000 条，用于计算"近 N 天"与各项分布。
 
 <ActiveUsersBoard />
 

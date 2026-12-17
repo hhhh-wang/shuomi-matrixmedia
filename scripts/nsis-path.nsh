@@ -7,7 +7,7 @@
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\matrixmedia-path.ps1" ${action} "$INSTDIR"'
   Pop $R7
   ${If} $R7 != 0
-    DetailPrint "MatrixMedia PATH update failed (exit $R7)"
+DetailPrint "硕米矩阵 PATH update failed (exit $R7)"
   ${EndIf}
 !macroend
 

@@ -851,7 +851,7 @@ export async function runCliMain(argv = process.argv) {
         );
         return 0;
       } catch (e) {
-        console.error("MatrixMedia: 写入定时文章发布记录失败:", e && e.message);
+console.error("硕米矩阵: 写入定时文章发布记录失败:", e && e.message);
         return 1;
       }
     }
@@ -871,7 +871,7 @@ export async function runCliMain(argv = process.argv) {
       }
     } catch (e) {
       console.error(
-        "MatrixMedia: 写入文章 pushData 初始记录失败:",
+"硕米矩阵: 写入文章 pushData 初始记录失败:",
         e && e.message
       );
     }
@@ -902,7 +902,7 @@ export async function runCliMain(argv = process.argv) {
         });
       } catch (e) {
         console.error(
-          "MatrixMedia: 更新文章 pushData 记录失败:",
+"硕米矩阵: 更新文章 pushData 记录失败:",
           e && e.message
         );
       }

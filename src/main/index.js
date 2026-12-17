@@ -9,12 +9,12 @@ if (typeof electron !== "object" || !electron.app) {
   const runAsNode = process.env.ELECTRON_RUN_AS_NODE;
   if (runAsNode && String(runAsNode).trim() !== "") {
     console.error(
-      "MatrixMedia: 检测到环境变量 ELECTRON_RUN_AS_NODE 已开启，主进程会得到 npm 的 electron 路径字符串而非 API。",
+      "硕米矩阵: 检测到环境变量 ELECTRON_RUN_AS_NODE 已开启，主进程会得到 npm 的 electron 路径字符串而非 API。",
       "请先取消该变量后再启动，例如：ELECTRON_RUN_AS_NODE= electron . cli publish --help"
     );
   } else {
     console.error(
-      "MatrixMedia: require('electron') 异常，请使用「electron .」从项目根启动（勿直接 electron path/to/main.js）。",
+      "硕米矩阵: require('electron') 异常，请使用「electron .」从项目根启动（勿直接 electron path/to/main.js）。",
       typeof electron
     );
   }
@@ -444,7 +444,7 @@ function onAppReady() {
     ]);
 
     tray.setContextMenu(contextMenu);
-    tray.setToolTip("矩媒");
+    tray.setToolTip("硕米矩阵");
     tray.on("click", () => {
       win.isVisible() ? win.hide() : win.show();
     });

@@ -2,7 +2,7 @@
   "name": "matrix-video",
   "version": "0.16.0",
   "author": "lhl",
-  "description": "自媒体免费开源矩阵工具",
+  "description": "硕米矩阵：免费开源的自媒体矩阵发布工具",
   "license": "GPL-2.0-only",
   "main": "./dist/electron/main.js",
   "scripts": {
@@ -57,9 +57,9 @@
         "url": "http://127.0.0.1"
       }
     ],
-    "productName": "矩媒",
+    "productName": "硕米矩阵",
     "executableName": "matrixmedia",
-    "artifactName": "MatrixMedia-${version}-${os}-${arch}.${ext}",
+    "artifactName": "硕米矩阵-${version}-${os}-${arch}.${ext}",
     "appId": "com.matrix.video",
     "directories": {
       "output": "build",
@@ -103,11 +103,11 @@
       "category": "Utility",
       "icon": "lib/icons/icon.png",
       "maintainer": "lhl",
-      "vendor": "MatrixMedia",
+      "vendor": "硕米矩阵",
       "synopsis": "自媒体矩阵批量发布工具",
-      "description": "MatrixMedia 矩媒：多平台视频矩阵发布与批量分发工具，支持 GUI、CLI、HTTP API 与 MCP。",
+      "description": "硕米矩阵：多平台视频矩阵发布与批量分发工具，支持 GUI、CLI、HTTP API 与 MCP。",
       "desktop": {
-        "Name": "矩媒 MatrixMedia",
+        "Name": "硕米矩阵",
         "Comment": "自媒体矩阵批量发布工具",
         "Categories": "Utility;Network;AudioVideo;",
         "Terminal": "false"
@@ -141,7 +141,7 @@
       ]
     },
     "appImage": {
-      "artifactName": "MatrixMedia-${version}-${os}-${arch}.AppImage"
+      "artifactName": "硕米矩阵-${version}-${os}-${arch}.AppImage"
     }
   },
   "dependencies": {

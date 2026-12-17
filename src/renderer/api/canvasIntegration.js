@@ -19,10 +19,12 @@ export const canvasApi = {
   login: () => invoke("login"),
   logout: () => invoke("logout"),
   openCache: () => invoke("openCache"),
-  list: ({ kind, page, pageSize, q }) => invoke("list", { kind, page, pageSize, q }),
-  detail: (id) => invoke("detail", id),
-  download: (id) => invoke("download", id),
-  cancel: () => invoke("cancel"),
+  list: ({ kind, page, pageSize, q, requesterKey = "default" }) =>
+    invoke("list", { kind, page, pageSize, q, requesterKey }),
+  detail: (id, requesterKey = "default") => invoke("detail", { id, requesterKey }),
+  download: (id, requesterKey = "default") => invoke("download", { id, requesterKey }),
+  cancel: (requesterKey) =>
+    requesterKey === undefined ? invoke("cancel") : invoke("cancel", { requesterKey }),
   onChange: (update) => listen("changed", update),
   onProgress: (update) => listen("progress", update),
 };

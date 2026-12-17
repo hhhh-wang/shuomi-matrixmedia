@@ -20,7 +20,7 @@ export function createPublishHistoryExportHandler({ dialog, BrowserWindow, app, 
       const result = await dialog.showSaveDialog(win, {
         title: "导出当前发布记录",
         defaultPath: path.join(app.getPath("documents"),
-          `MatrixMedia-发布记录-${new Date().toISOString().slice(0, 10)}.csv`),
+          `硕米矩阵-发布记录-${new Date().toISOString().slice(0, 10)}.csv`),
         filters: [{ name: "CSV 表格", extensions: ["csv"] }],
       });
       if (result.canceled || !result.filePath) return { ok: false, canceled: true };

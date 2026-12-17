@@ -359,7 +359,7 @@ export function parsePublishArgs(subArgv) {
 
   if (out.show) {
     console.warn(
-      "MatrixMedia: CLI publish 不显示浏览器窗口，已忽略 --show（--no-close-window 仅在与 GUI 显示窗口时有关，CLI 下无效）。"
+"硕米矩阵: CLI publish 不显示浏览器窗口，已忽略 --show（--no-close-window 仅在与 GUI 显示窗口时有关，CLI 下无效）。"
     );
     out.show = false;
   }
@@ -393,7 +393,7 @@ export function parsePublishArgs(subArgv) {
       .replace(/\s+/g, " ")
       .trim();
     console.log(
-      `MatrixMedia: --tags 中的 ,，、;；| 已统一转为空格（原值: ${before}）`
+`硕米矩阵: --tags 中的 ,，、;；| 已统一转为空格（原值: ${before}）`
     );
   }
 
@@ -401,7 +401,7 @@ export function parsePublishArgs(subArgv) {
     const tags = String(out.bq).trim().split(/\s+/).filter(Boolean);
     if (tags.length > 4) {
       console.warn(
-        `MatrixMedia: --tags 共 ${tags.length} 个，建议最多 4 个话题；多余标签会降低每个话题的权重，生成层请按相关性裁到 4 个以内。`
+`硕米矩阵: --tags 共 ${tags.length} 个，建议最多 4 个话题；多余标签会降低每个话题的权重，生成层请按相关性裁到 4 个以内。`
       );
     }
     const hashtagPlatforms = new Set(["视频号", "抖音", "快手"]);
@@ -421,7 +421,7 @@ export function parsePublishArgs(subArgv) {
     const descLen = countCodePoints(combinedDesc);
     if (descLen > 1000) {
       console.warn(
-        `MatrixMedia: 抖音简介与话题合并后共 ${descLen} 字，超出 1000 字建议上限，可能触发页面截断或提交失败。`
+`硕米矩阵: 抖音简介与话题合并后共 ${descLen} 字，超出 1000 字建议上限，可能触发页面截断或提交失败。`
       );
     }
   }

@@ -1,6 +1,6 @@
 ---
 title: 需求墙 · 社区
-description: 矩媒 MatrixMedia 需求墙——提交你希望支持的平台与功能，数据基于 GitHub Gist。
+description: 硕米矩阵需求墙——提交你希望支持的平台与功能，数据基于 GitHub Gist。
 ---
 
 # 社区 · 需求墙
@@ -10,7 +10,7 @@ description: 矩媒 MatrixMedia 需求墙——提交你希望支持的平台与
   <a href="/feature-wall" class="community-tab community-tab-active">需求墙</a>
 </div>
 
-你希望矩媒支持哪些平台、增加哪些功能？点击左上角**「我要提需求」**提交你的想法。所有需求存储在一个公开 GitHub Gist 中，任何人都可以查看。
+你希望硕米矩阵支持哪些平台、增加哪些功能？点击左上角**「我要提需求」**提交你的想法。所有需求存储在一个公开 GitHub Gist 中，任何人都可以查看。
 
 <FeatureWall />
 

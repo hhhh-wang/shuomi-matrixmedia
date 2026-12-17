@@ -1,11 +1,11 @@
 ---
 title: MCP Server
-description: 矩媒 MatrixMedia MCP Server：通过 Model Context Protocol 让 Claude Desktop、Cursor 等 AI 工具直接操作登录与发布。
+description: 硕米矩阵 MCP Server：通过 Model Context Protocol 让 Claude Desktop、Cursor 等 AI 工具直接操作登录与发布。
 ---
 
 # MCP Server 说明
 
-仓库内置 `mcp/` 子包，实现了 [Model Context Protocol](https://modelcontextprotocol.io) Server，让支持 MCP 的 AI 工具**无需 shell 调用**即可直接操作 MatrixMedia。
+仓库内置 `mcp/` 子包，实现了 [Model Context Protocol](https://modelcontextprotocol.io) Server，让支持 MCP 的 AI 工具**无需 shell 调用**即可直接操作硕米矩阵。
 
 MCP **不直接请求 HTTP**，而是通过 stdio transport 接收 tool 调用，内部 `spawn` CLI 子进程完成实际操作。
 

@@ -1,6 +1,6 @@
 ---
 title: CLI 说明
-description: 矩媒 MatrixMedia 命令行：登录（抖音/视频号）、多平台发布、账号状态与发布历史查询。
+description: 硕米矩阵命令行：登录（抖音/视频号）、多平台发布、账号状态与发布历史查询。
 ---
 
 # 命令行（CLI）说明
@@ -61,7 +61,7 @@ electron . cli login -p sph --phone 宠物 --show
 无显示器或 SSH 环境下请用 `xvfb-run -a` 提供虚拟显示：
 
 ```bash
-xvfb-run -a ./MatrixMedia-*-linux-x86_64.AppImage cli login -p dy --phone 13800138000
+xvfb-run -a ./硕米矩阵-*-linux-x64.AppImage cli login -p dy --phone 13800138000
 ```
 
 若 stdout 不是 TTY（如管道重定向），终端截图可能无法正常展示，请在可交互终端中执行。参数见 `cli login --help`。成功后再执行 `cli publish`。

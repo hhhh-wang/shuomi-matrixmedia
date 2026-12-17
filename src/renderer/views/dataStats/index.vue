@@ -20,6 +20,7 @@
       <collect-log-dialog :visible.sync="logVisible" :logs="logs" />
     </div>
     <stats-overview :rows="rows" />
+    <canvas-asset-gallery requester-key="gallery-data-stats" />
     <div class="platform-card">
       <div class="card-head">
         <span class="card-title">平台数据分布</span>
@@ -43,6 +44,7 @@ import StatsOverview from "./components/StatsOverview.vue";
 import PlatformBarChart from "./components/PlatformBarChart.vue";
 import GroupStatsTable from "./components/GroupStatsTable.vue";
 import CollectLogDialog from "./components/CollectLogDialog.vue";
+import CanvasAssetGallery from "../../components/canvas/CanvasAssetGallery.vue";
 import { dailyToRows } from "./statsUtils";
 import { accountDisplayLabel } from "../../../shared/accountIdentity.js";
 import {
@@ -55,7 +57,7 @@ import {
 
 export default {
   name: "DataStatsAll",
-  components: { StatsOverview, PlatformBarChart, GroupStatsTable, CollectLogDialog },
+  components: { StatsOverview, PlatformBarChart, GroupStatsTable, CollectLogDialog, CanvasAssetGallery },
   data() {
     return {
       overview: { daily: {}, accounts: [] },

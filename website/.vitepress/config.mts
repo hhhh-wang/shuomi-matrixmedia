@@ -1,14 +1,14 @@
 import { defineConfig } from "vitepress";
 
 const siteUrl = "https://hanliang97.github.io/MatrixMedia/";
-const siteTitle = "矩媒 MatrixMedia — 自媒体矩阵批量发布工具";
+const siteTitle = "硕米矩阵 — 自媒体矩阵批量发布工具";
 const siteDescription =
-  "矩媒 MatrixMedia：开源自媒体矩阵工具。支持抖音、快手、小红书、视频号、B站、百家号、头条、番茄视频等多平台批量发布，提供 GUI、CLI、HTTP API 与 MCP，便于脚本与 AI 智能体编排。";
+  "硕米矩阵：开源自媒体矩阵工具。支持抖音、快手、小红书、视频号、B站、百家号、头条、番茄视频等多平台批量发布，提供 GUI、CLI、HTTP API 与 MCP，便于脚本与 AI 智能体编排。";
 
 export default defineConfig({
   base: "/MatrixMedia/",
   lang: "zh-CN",
-  title: "矩媒 MatrixMedia",
+  title: "硕米矩阵",
   description: siteDescription,
   cleanUrls: true,
   lastUpdated: true,
@@ -42,7 +42,7 @@ export default defineConfig({
     ["meta", { name: "robots", content: "index,follow" }],
     ["meta", { name: "theme-color", content: "#0f766e" }],
     ["meta", { property: "og:type", content: "website" }],
-    ["meta", { property: "og:site_name", content: "矩媒 MatrixMedia" }],
+    ["meta", { property: "og:site_name", content: "硕米矩阵" }],
     ["meta", { property: "og:title", content: siteTitle }],
     ["meta", { property: "og:description", content: siteDescription }],
     ["meta", { property: "og:url", content: siteUrl }],
@@ -61,7 +61,7 @@ export default defineConfig({
 
   themeConfig: {
     logo: "/logo.png",
-    siteTitle: "矩媒 MatrixMedia",
+    siteTitle: "硕米矩阵",
     outline: { label: "本页目录" },
     lastUpdated: { text: "最后更新" },
     docFooter: { prev: "上一页", next: "下一页" },
@@ -191,7 +191,7 @@ export default defineConfig({
         "meta",
         {
           property: "og:title",
-          content: `${pageData.title} | 矩媒 MatrixMedia`,
+          content: `${pageData.title} | 硕米矩阵`,
         },
       ]);
     }
@@ -202,7 +202,7 @@ export default defineConfig({
     const jsonLd = {
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
-      name: "矩媒 MatrixMedia",
+      name: "硕米矩阵",
       applicationCategory: "BusinessApplication",
       operatingSystem: "Windows, macOS, Linux",
       offers: {
