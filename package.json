@@ -59,7 +59,7 @@
     ],
     "productName": "硕米矩阵",
     "executableName": "matrixmedia",
-    "artifactName": "硕米矩阵-${version}-${os}-${arch}.${ext}",
+    "artifactName": "硕米矩阵-${version}-${os}-${arch}-ShuomiMatrix.${ext}",
     "appId": "com.matrix.video",
     "directories": {
       "output": "build",
@@ -141,7 +141,7 @@
       ]
     },
     "appImage": {
-      "artifactName": "硕米矩阵-${version}-${os}-${arch}.AppImage"
+      "artifactName": "硕米矩阵-${version}-${os}-${arch}-ShuomiMatrix.AppImage"
     }
   },
   "dependencies": {

@@ -16,22 +16,22 @@ description: 下载安装硕米矩阵，并了解 GUI、CLI、HTTP API 与 MCP �
 
 ## Windows
 
-下载 `硕米矩阵-<version>-win-x64.exe`，双击安装即可。
+下载 `硕米矩阵-<version>-win-x64-ShuomiMatrix.exe`，双击安装即可。
 
 ## macOS
 
-Intel 下载 `硕米矩阵-<version>-mac-x64.dmg`，Apple Silicon 下载 `硕米矩阵-<version>-mac-arm64.dmg`，拖入「应用程序」。首次打开若提示无法验证，在「系统设置 → 隐私与安全性」点击「仍要打开」。
+Intel 下载 `硕米矩阵-<version>-mac-x64-ShuomiMatrix.dmg`，Apple Silicon 下载 `硕米矩阵-<version>-mac-arm64-ShuomiMatrix.dmg`，拖入「应用程序」。首次打开若提示无法验证，在「系统设置 → 隐私与安全性」点击「仍要打开」。
 
 ## Linux
 
 Linux 提供四种安装包，按发行版选择：
 
-| 包格式                                 | 适用发行版                     | 安装命令                                                            |
-| -------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
-| `硕米矩阵-<ver>-linux-x64.AppImage` | 通用（免安装）                 | `chmod +x *.AppImage && ./硕米矩阵-*.AppImage`                   |
-| `硕米矩阵-<ver>-linux-x64.deb`      | Debian / Ubuntu                | `sudo dpkg -i 硕米矩阵-*.deb`                                    |
-| `硕米矩阵-<ver>-linux-x64.rpm`      | Fedora / RHEL / openSUSE       | `sudo rpm -i 硕米矩阵-*.rpm`                                     |
-| `硕米矩阵-<ver>-linux-x64.tar.gz`   | 便携版（任意发行版，CLI 友好） | `tar -xzf 硕米矩阵-*.tar.gz -C ~/mm && cd ~/mm && ./matrixmedia` |
+| 包格式                                             | 适用发行版                     | 安装命令                                                            |
+| -------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------- |
+| `硕米矩阵-<ver>-linux-x64-ShuomiMatrix.AppImage` | 通用（免安装）                 | `chmod +x *.AppImage && ./硕米矩阵-*.AppImage`                   |
+| `硕米矩阵-<ver>-linux-x64-ShuomiMatrix.deb`      | Debian / Ubuntu                | `sudo dpkg -i 硕米矩阵-*.deb`                                    |
+| `硕米矩阵-<ver>-linux-x64-ShuomiMatrix.rpm`      | Fedora / RHEL / openSUSE       | `sudo rpm -i 硕米矩阵-*.rpm`                                     |
+| `硕米矩阵-<ver>-linux-x64-ShuomiMatrix.tar.gz`   | 便携版（任意发行版，CLI 友好） | `tar -xzf 硕米矩阵-*.tar.gz -C ~/mm && cd ~/mm && ./matrixmedia` |
 
 > arm64 设备（如树莓派、ARM 服务器）请下载文件名含 `arm64` 的对应包。
 
@@ -54,7 +54,7 @@ sudo dnf install gtk3 libnotify nss libXScrnSaver libXtst xdg-utils \
 很多 Linux 用户无图形环境，只想用 CLI。便携包解压后直接调用：
 
 ```bash
-tar -xzf 硕米矩阵-<version>-linux-x64.tar.gz -C ~/matrixmedia
+tar -xzf 硕米矩阵-<version>-linux-x64-ShuomiMatrix.tar.gz -C ~/matrixmedia
 cd ~/matrixmedia
 
 # 查看帮助

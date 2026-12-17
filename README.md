@@ -320,7 +320,7 @@ alias mm='/Applications/matrixmedia.app/Contents/MacOS/matrixmedia'
 
 ### macOS：提示“已损坏，无法打开”
 
-macOS 分发 `x64` 与 `arm64` 两套安装包。**Apple Silicon（M1/M2/M3/M4 芯片）请用 `硕米矩阵-<version>-mac-arm64.dmg`**。若提示“已损坏，无法打开”，通常不是安装包真的损坏，而是 macOS Gatekeeper 对未签名 / 未公证应用的拦截。
+macOS 分发 `x64` 与 `arm64` 两套安装包。安装包文件名以 `-ShuomiMatrix` 结尾，例如 `硕米矩阵-<version>-mac-arm64-ShuomiMatrix.dmg`。**Apple Silicon（M1/M2/M3/M4 芯片）请下载 arm64 版本**。若提示“已损坏，无法打开”，通常不是安装包真的损坏，而是 macOS Gatekeeper 对未签名 / 未公证应用的拦截。
 
 临时处理方式（拖进「应用程序」后执行一次即可，之后双击正常打开）：
 

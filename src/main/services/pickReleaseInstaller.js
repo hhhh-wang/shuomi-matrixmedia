@@ -2,9 +2,9 @@
 
 /**
  * 与当前 CI 产物命名规则一致：
- *   Win x64:      硕米矩阵-0.16.0-win-x64.exe
- *   Mac x64:      硕米矩阵-0.16.0-mac-x64.dmg
- *   Mac arm64:    硕米矩阵-0.16.0-mac-arm64.dmg
+ *   Win x64:      硕米矩阵-0.16.1-win-x64-ShuomiMatrix.exe
+ *   Mac x64:      硕米矩阵-0.16.1-mac-x64-ShuomiMatrix.dmg
+ *   Mac arm64:    硕米矩阵-0.16.1-mac-arm64-ShuomiMatrix.dmg
  *
  * 兼容 MatrixMedia 产物名和旧版命名（已有 Release 包仍可正常升级）：
  *   MatrixMedia-0.12.0-win-x64.exe / MatrixMedia-0.12.0-mac-x64.dmg
@@ -25,20 +25,20 @@ export function pickReleaseInstaller(assets, env = {}) {
 
   if (platform === "win32") {
     return (
-      list.find((a) => /-win-x64\.exe$/i.test(a.name)) ||
+      list.find((a) => /-win-x64(?:-ShuomiMatrix)?\.exe$/i.test(a.name)) ||
       list.find((a) => /\.exe$/i.test(a.name))
     );
   }
   if (platform === "darwin") {
     const dmgs = list.filter((a) => /\.dmg$/i.test(a.name));
-    const x64Dmg = dmgs.find((a) => /-(mac-)?x64\.dmg$/i.test(a.name));
-    const universalDmg = dmgs.find((a) => /-universal\.dmg$/i.test(a.name));
-    const armDmg = dmgs.find((a) => /-arm64\.dmg$/i.test(a.name));
+    const x64Dmg = dmgs.find((a) => /-(mac-)?x64(?:-ShuomiMatrix)?\.dmg$/i.test(a.name));
+    const universalDmg = dmgs.find((a) => /-universal(?:-ShuomiMatrix)?\.dmg$/i.test(a.name));
+    const armDmg = dmgs.find((a) => /-arm64(?:-ShuomiMatrix)?\.dmg$/i.test(a.name));
     const plainDmg = dmgs.find(
       (a) =>
-        !/-arm64\.dmg$/i.test(a.name) &&
-        !/-(mac-)?x64\.dmg$/i.test(a.name) &&
-        !/-universal\.dmg$/i.test(a.name)
+        !/-arm64(?:-ShuomiMatrix)?\.dmg$/i.test(a.name) &&
+        !/-(mac-)?x64(?:-ShuomiMatrix)?\.dmg$/i.test(a.name) &&
+        !/-universal(?:-ShuomiMatrix)?\.dmg$/i.test(a.name)
     );
 
     if (preferMacArm({ arch, translated })) {
