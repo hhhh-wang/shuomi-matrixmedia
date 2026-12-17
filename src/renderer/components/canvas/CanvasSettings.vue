@@ -1,5 +1,10 @@
 <template>
-  <el-card class="section-card canvas-settings" shadow="never">
+  <!-- 页面调整标记：硕米TV连接设置 · 默认站点与隐藏API · 2026-12-17 -->
+  <el-card
+    class="section-card canvas-settings"
+    data-page-redesign="硕米TV连接设置-默认站点-隐藏API-20261217"
+    shadow="never"
+  >
     <div slot="header" class="card-header">
       <span>素材来源</span>
       <span class="canvas-status" role="status" :class="{ connected: connected && !busy && !dirty }">
@@ -8,11 +13,8 @@
     </div>
     <el-form label-width="96px" size="small" :disabled="busy" @submit.native.prevent="run('save')">
       <el-form-item label="网页地址" for="canvas-site">
-        <el-input id="canvas-site" ref="site" v-model.trim="siteUrl" placeholder="https://canvas.example.com" clearable />
-      </el-form-item>
-      <el-form-item label="API 地址" for="canvas-api">
-        <el-input id="canvas-api" v-model.trim="apiUrl" :placeholder="defaultApi || '选填，默认使用网页站点的 /api'" clearable />
-        <p class="hint">留空使用网页站点的 /api。自部署服务可单独填写 API 地址。仅本机开发地址支持 HTTP。</p>
+        <el-input id="canvas-site" ref="site" v-model.trim="siteUrl" placeholder="https://tv.shuomishengda.cn" clearable />
+        <p class="hint">API 地址暂不单独配置，默认使用网页站点的 /api。</p>
         <p v-if="dirty && saved.siteUrl" class="hint">保存新地址后将断开原素材来源。</p>
       </el-form-item>
       <el-form-item>
@@ -53,11 +55,13 @@
 <script>
 import { canvasApi } from "@/api/canvasIntegration";
 
+const DEFAULT_CANVAS_SITE_URL = "https://tv.shuomishengda.cn";
+
 export default {
   name: "CanvasSettings",
   data() {
     return {
-      siteUrl: "",
+      siteUrl: DEFAULT_CANVAS_SITE_URL,
       apiUrl: "",
       saved: { siteUrl: "", apiUrl: "" },
       cacheDir: "",
@@ -116,7 +120,7 @@ export default {
     },
     setAddresses({ siteUrl, apiUrl }) {
       this.saved = { siteUrl, apiUrl };
-      this.siteUrl = siteUrl;
+      this.siteUrl = siteUrl || DEFAULT_CANVAS_SITE_URL;
       // 默认 API 跟随网页地址，输入框只保留手动指定的地址。
       this.apiUrl = apiUrl === this.defaultApi ? "" : apiUrl;
     },
@@ -140,7 +144,7 @@ export default {
           this.cacheDir = settings.cacheDir;
           this.limits = settings.limits;
           this.setAddresses(settings);
-          if (!this.siteUrl) return;
+          if (!this.saved.siteUrl) return;
         }
         if (action === "save" || this.loggingIn) {
           const saved = await canvasApi.save({ siteUrl: this.siteUrl, apiUrl: this.apiUrl });
