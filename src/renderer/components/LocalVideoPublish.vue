@@ -1,96 +1,124 @@
 <template>
-  <div @drop.stop.prevent>
+  <!-- 页面改造标签：三步发布弹窗 · 方案A+C · 2026-12-17 -->
+  <div
+    data-page-redesign="三步发布弹窗-方案A+C-20261217"
+    @drop.stop.prevent
+  >
     <el-dialog
-      title="填写发布内容"
-      class="publish-dialog video-editor"
+      title="发布视频"
+      class="publish-dialog video-editor publish-wizard-dialog"
       top="5vh"
       :close-on-click-modal="false"
       :visible.sync="metaVisible"
       :close-on-press-escape="false"
-      width="min(1120px, 94vw)"
+      width="min(1080px, 94vw)"
       @open="focusVideoEditor"
       @close="handleStepClose"
     >
-      <!-- 选视频行：小方块缩略图 + 文件名同行；方块/行内可直接拖入替换，
-           点击方块预览播放，点「替换」弹系统文件框（#72） -->
-      <div
-        class="file-field-row"
-        @dragover.prevent
-        @drop.stop.prevent="onFileLineDrop"
-      >
-        <button
-          ref="filePicker"
-          type="button"
-          class="file-thumb"
-          :title="localFilePath ? '点击预览播放' : '点击选择或拖入视频文件'"
-          :aria-label="localFilePath ? '预览播放' : '选择视频文件'"
-          @click="localFilePath ? openVideoPreview() : reselectVideoFile()"
+      <template slot="title">
+        <publish-wizard-header
+          :step="1"
+          :step-one-label="wizardStepOneLabel"
+          :material-label="wizardMaterialLabel"
+          :context-meta="wizardContextMeta"
+        />
+      </template>
+      <div class="publish-step-body editor-step-layout">
+        <aside class="publish-card publish-preview-panel">
+          <div class="publish-panel-heading">
+            <h3>视频与封面</h3>
+            <p>确认本地素材及随任务提交的封面信息。</p>
+          </div>
+          <!-- 选视频行：小方块缩略图 + 文件名同行；方块/行内可直接拖入替换，
+               点击方块预览播放，点「替换」弹系统文件框（#72） -->
+          <div
+            class="file-field-row"
+            @dragover.prevent
+            @drop.stop.prevent="onFileLineDrop"
+          >
+            <button
+              ref="filePicker"
+              type="button"
+              class="file-thumb"
+              :title="
+                localFilePath ? '点击预览播放' : '点击选择或拖入视频文件'
+              "
+              :aria-label="localFilePath ? '预览播放' : '选择视频文件'"
+              @click="localFilePath ? openVideoPreview() : reselectVideoFile()"
+            >
+              <img
+                v-if="thumbnailUrl"
+                :src="thumbnailUrl"
+                class="file-thumb-image"
+                alt="视频缩略图"
+              />
+              <i v-else-if="localFilePath" class="el-icon-video-play" />
+              <i v-else class="el-icon-upload" />
+            </button>
+            <div class="file-meta">
+              <div class="file-name" :title="localFilePath">
+                <template v-if="localFilePath">
+                  <strong>已选文件：</strong>{{ displayFileName }}
+                </template>
+                <template v-else>点击选择或拖入视频文件</template>
+              </div>
+              <div class="file-tip" v-if="!localFilePath">
+                支持 mp4 / mov / mkv / avi / webm / m4v，选中后自动填入名称
+              </div>
+              <div class="file-actions" v-else>
+                <el-button
+                  type="text"
+                  size="mini"
+                  :disabled="choosingFile"
+                  @click="reselectVideoFile"
+                  >替换</el-button
+                >
+                <el-button type="text" size="mini" @click="openVideoPreview"
+                  >预览播放</el-button
+                >
+              </div>
+            </div>
+          </div>
+          <dl class="preview-status-list">
+            <div>
+              <dt>视频标题</dt>
+              <dd :class="{ 'is-error': formTitleCharCount > 30 }">
+                {{
+                  formTitleCharCount ? formTitleCharCount + " 字" : "待填写"
+                }}
+              </dd>
+            </div>
+            <div>
+              <dt>封面</dt>
+              <dd :title="form.coverPath">
+                {{ form.coverPath ? coverFileName : "平台自动截取" }}
+              </dd>
+            </div>
+            <div>
+              <dt>横版封面</dt>
+              <dd :title="form.horizontalCoverPath">
+                {{
+                  form.horizontalCoverPath
+                    ? horizontalCoverFileName
+                    : "未设置"
+                }}
+              </dd>
+            </div>
+          </dl>
+        </aside>
+        <el-form
+          v-if="metaVisible"
+          :key="editorId"
+          label-width="104px"
+          class="meta-form publish-card"
         >
-          <img
-            v-if="thumbnailUrl"
-            :src="thumbnailUrl"
-            class="file-thumb-image"
-            alt="视频缩略图"
-          />
-          <i v-else-if="localFilePath" class="el-icon-video-play" />
-          <i v-else class="el-icon-upload" />
-        </button>
-        <div class="file-meta">
-          <div class="file-name" :title="localFilePath">
-            <template v-if="localFilePath">
-              <strong>已选文件：</strong>{{ displayFileName }}
-            </template>
-            <template v-else>点击选择或拖入视频文件</template>
-          </div>
-          <div class="file-tip" v-if="!localFilePath">
-            支持 mp4 / mov / mkv / avi / webm / m4v，选中后自动填入名称
-          </div>
-          <div class="file-actions" v-else>
-            <el-button type="text" size="mini" :disabled="choosingFile" @click="reselectVideoFile"
-              >替换</el-button
-            >
-            <el-button
-              type="text"
-              size="mini"
-              @click="openVideoPreview"
-              >预览播放</el-button
-            >
-          </div>
-        </div>
-      </div>
-
-      <!-- 视频预览播放 -->
-      <el-dialog
-        title="视频预览"
-        :visible.sync="previewVisible"
-        class="publish-dialog"
-        top="5vh"
-        width="min(720px, 94vw)"
-        append-to-body
-        @closed="restorePreviewFocus"
-      >
-        <el-alert
-          v-if="previewFailed"
-          title="无法预览此视频，请检查文件位置或视频编码。"
-          type="warning"
-          :closable="false"
-          show-icon
-        />
-        <video
-          v-else-if="previewVisible && localFilePath"
-          :src="localFileUrl"
-          controls
-          autoplay
-          @error="previewFailed = true"
-          style="width: 100%; max-height: 70vh; background: #000"
-        />
-      </el-dialog>
-      <el-form v-if="metaVisible" :key="editorId" label-width="104px" class="meta-form">
-        <el-form-item label="名称">
+          <div class="publish-form-section-title">基础内容</div>
+        <el-form-item label="素材名称">
           <el-input
             v-model="form.title"
-            placeholder="默认与视频文件名一致，可改"
+            placeholder="默认与视频文件名一致，仅用于本地记录"
           />
+          <p class="bt2-tip">只用于本地历史和素材识别，不会作为视频发布标题。</p>
         </el-form-item>
         <el-form-item label="视频标题">
           <div class="ai-field-row">
@@ -102,12 +130,7 @@
               @generated="onAiTitle"
             />
           </div>
-          <div
-            style="font-size: 12px; line-height: 18px; margin-top: 4px"
-            :style="{
-              color: formTitleCharCount > 30 ? 'var(--err)' : 'var(--text-2)',
-            }"
-          >
+          <div class="field-hint" :class="{ 'is-error': formTitleCharCount > 30 }">
             当前 {{ formTitleCharCount }} 字（抖音硬限 30 字，超出将无法提交至抖音）
           </div>
         </el-form-item>
@@ -155,20 +178,6 @@
             />
           </div>
         </el-form-item>
-        <el-form-item label="视频号短标题">
-          <el-input
-            ref="bt2Input"
-            v-model="form.shortTitle"
-            placeholder="仅视频号使用，选填，建议 6～16 字"
-            @input="onBt2Input"
-            @keydown.native.capture="onBt2Keydown"
-          />
-          <p class="bt2-tip">
-            <strong>微信视频号</strong
-            >会将本项用于「概括视频主要内容」，填写时长度需为 6～16
-            字，且不能包含特殊标点符号。
-          </p>
-        </el-form-item>
         <el-form-item label="封面图片">
           <div class="cover-field-row">
             <el-button size="small" :disabled="choosingFile" @click="chooseCoverImage('coverPath')">{{
@@ -193,57 +202,111 @@
             }}</span>
           </div>
           <p class="bt2-tip">
-            选填。设置后抖音 / 快手 / 视频号 / 哔哩哔哩会使用自定义封面（竖图 3:4
-            最佳；视频号仅支持 jpg/png；未设横版封面时 B 站也会复用此图），不选则由平台自动截取。
+            不选则由平台自动截取；视频号仅支持 jpg/png，B站横版封面未设置时会复用此图。
           </p>
         </el-form-item>
-        <el-form-item label="横版封面">
-          <div class="cover-field-row">
-            <el-button size="small" :disabled="choosingFile" @click="chooseCoverImage('horizontalCoverPath')">{{
-              form.horizontalCoverPath ? "重新选择横版封面" : "选择横版封面 (4:3)"
-            }}</el-button>
-            <el-button
-              v-if="form.horizontalCoverPath"
-              type="text"
-              size="small"
-              class="cover-clear"
-              @click="form.horizontalCoverPath = ''"
-              >清除</el-button
-            >
-            <span
-              v-if="form.horizontalCoverPath"
-              class="cover-name"
-              :title="form.horizontalCoverPath"
-              >{{ horizontalCoverFileName }}</span
-            >
+        <div class="platform-extra-section">
+          <button
+            type="button"
+            class="platform-extra-toggle"
+            :aria-expanded="platformExtraVisible"
+            aria-controls="video-platform-extra"
+            @click="platformExtraVisible = !platformExtraVisible"
+          >
+            <span>
+              <strong>平台补充</strong>
+              <small>视频号短标题、横版封面（选填）</small>
+            </span>
+            <i
+              :class="
+                platformExtraVisible
+                  ? 'el-icon-arrow-up'
+                  : 'el-icon-arrow-down'
+              "
+            />
+          </button>
+          <div
+            v-show="platformExtraVisible"
+            id="video-platform-extra"
+            class="platform-extra-body"
+          >
+            <el-form-item label="视频号短标题">
+              <el-input
+                ref="bt2Input"
+                v-model="form.shortTitle"
+                placeholder="仅视频号使用，选填，建议 6～16 字"
+                @input="onBt2Input"
+                @keydown.native.capture="onBt2Keydown"
+              />
+              <p class="bt2-tip">
+                <strong>微信视频号</strong>概括短标题仅支持 6～16 个字符，不能包含特殊标点符号。
+              </p>
+            </el-form-item>
+            <el-form-item label="横版封面">
+              <div class="cover-field-row">
+                <el-button
+                  size="small"
+                  :disabled="choosingFile"
+                  @click="chooseCoverImage('horizontalCoverPath')"
+                >
+                  {{
+                    form.horizontalCoverPath
+                      ? "重新选择横版封面"
+                      : "选择横版封面 (4:3)"
+                  }}
+                </el-button>
+                <el-button
+                  v-if="form.horizontalCoverPath"
+                  type="text"
+                  size="small"
+                  class="cover-clear"
+                  @click="form.horizontalCoverPath = ''"
+                >
+                  清除
+                </el-button>
+                <span
+                  v-if="form.horizontalCoverPath"
+                  class="cover-name"
+                  :title="form.horizontalCoverPath"
+                >
+                  {{ horizontalCoverFileName }}
+                </span>
+              </div>
+              <p class="bt2-tip">
+                横版封面仅用于 B站等横屏场景，选填；不选则优先复用竖版封面或由平台自动截取。
+              </p>
+            </el-form-item>
           </div>
-          <p class="bt2-tip">
-            选填，推荐 4:3（如 1440×1080）。抖音按原比例上传，哔哩哔哩会同步 4:3 推荐封面和 16:9 个人空间封面。
-          </p>
-        </el-form-item>
-        <el-form-item label="定时发布">
-          <el-switch
-            v-model="scheduledPublish"
-            active-text="定时"
-            inactive-text="立即"
-          />
-          <el-checkbox v-if="scheduledPublish" v-model="preferNativeSchedule" style="margin-left: 16px">
-            优先原生定时
-          </el-checkbox>
-        </el-form-item>
-        <el-form-item v-if="scheduledPublish" label="发布时间">
-          <el-date-picker
-            v-model="publishAt"
-            type="datetime"
-            value-format="yyyy-MM-dd HH:mm:ss"
-            placeholder="选择年月日时分秒"
-            style="width: 260px"
-          />
-          <p class="bt2-tip">
-            按本机时区选择时间，原生定时请将秒设为 00。勾选后抖音、视频号立即上传并由平台排期。抖音可选 2 小时后至 14 天内，视频号以平台可选时间为准。其他平台仍需软件运行到发布时间。
-          </p>
-        </el-form-item>
-      </el-form>
+        </div>
+        </el-form>
+      </div>
+
+      <!-- 视频预览播放 -->
+      <el-dialog
+        title="视频预览"
+        :visible.sync="previewVisible"
+        class="publish-dialog"
+        top="5vh"
+        width="min(720px, 94vw)"
+        append-to-body
+        @closed="restorePreviewFocus"
+      >
+        <el-alert
+          v-if="previewFailed"
+          title="无法预览此视频，请检查文件位置或视频编码。"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+        <video
+          v-else-if="previewVisible && localFilePath"
+          :src="localFileUrl"
+          controls
+          autoplay
+          @error="previewFailed = true"
+          style="width: 100%; max-height: 70vh; background: #000"
+        />
+      </el-dialog>
       <div slot="footer" class="publish-footer">
         <el-button @click="metaVisible = false">取消</el-button>
         <el-button type="primary" :disabled="choosingFile" @click="onMetaNext">下一步</el-button>
@@ -251,17 +314,283 @@
     </el-dialog>
 
     <el-dialog
-      title="选择账号并发布"
-      class="publish-dialog"
+      title="发布视频"
+      class="publish-dialog publish-wizard-dialog"
       top="5vh"
       :close-on-click-modal="false"
       :visible.sync="platformVisible"
       :close-on-press-escape="false"
-      width="min(800px, 94vw)"
+      width="min(1080px, 94vw)"
       @open="focusStep('accountStep')"
       @close="handleStepClose"
     >
-      <el-form ref="accountStep" class="video-form" tabindex="-1" aria-label="发布选项和账号">
+      <template slot="title">
+        <publish-wizard-header
+          :step="2"
+          :step-one-label="wizardStepOneLabel"
+          :material-label="wizardMaterialLabel"
+          :context-meta="wizardContextMeta"
+        />
+      </template>
+      <div
+        ref="accountStep"
+        class="publish-step-body account-step-layout account-step-focus"
+        tabindex="-1"
+      >
+      <section class="publish-card account-panel">
+        <div class="publish-panel-heading">
+          <h3>选择目标账号</h3>
+          <p>搜索和筛选只影响当前展示，不会改动已勾选账号。</p>
+        </div>
+        <div class="account-filter-bar">
+          <el-input
+            v-model="accountSearch"
+            class="account-search-input"
+            size="small"
+            clearable
+            prefix-icon="el-icon-search"
+            placeholder="搜索账号、分组或代理"
+          />
+          <el-select
+            v-model="accountPlatformFilter"
+            class="account-filter-select"
+            size="small"
+          >
+            <el-option label="全部平台" value="all" />
+            <el-option
+              v-for="platform in accountPlatformOptions"
+              :key="platform"
+              :label="platform"
+              :value="platform"
+            />
+          </el-select>
+          <el-select
+            v-model="accountStatusFilter"
+            class="account-filter-select"
+            size="small"
+          >
+            <el-option label="全部状态" value="all" />
+            <el-option label="已登录" value="loggedIn" />
+            <el-option label="未登录" value="loggedOut" />
+            <el-option label="默认存草稿" value="defaultDraft" />
+          </el-select>
+          <span class="account-result-count">{{ accountFilterSummary }}</span>
+        </div>
+
+      <div v-if="treeData.length > 0" class="platform-tree-toolbar">
+        <el-checkbox
+          :indeterminate="checkAllIndeterminate"
+          v-model="checkAllPlatforms"
+          @change="handleCheckAllPlatforms"
+        >
+          全选全部账号
+        </el-checkbox>
+        <span class="account-selected-count">
+          已选 {{ checkedPlatformNodes.length }} 个
+        </span>
+        <span class="batch-statement-wrap">
+          <span class="batch-statement-label">批量声明</span>
+          <el-select
+            v-model="batchCreativeStatement"
+            class="batch-statement-select"
+            popper-class="statement-select-dropdown"
+            size="small"
+            placeholder="选择声明"
+          >
+            <el-option
+              v-for="opt in batchStatementOptions"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
+            />
+          </el-select>
+          <el-button
+            type="text"
+            size="small"
+            :disabled="checkedPlatformNodes.length === 0"
+            @click="applyBatchCreativeStatement"
+          >
+            应用到全部已选
+          </el-button>
+        </span>
+      </div>
+
+      <div
+        v-show="matchedAccountIds.length > 0"
+        class="account-list-head"
+        aria-hidden="true"
+      >
+        <span>账号 / 平台</span>
+        <span>登录状态</span>
+        <span>创作声明</span>
+        <span>实际方式</span>
+      </div>
+      <div
+        v-show="matchedAccountIds.length > 0"
+        class="account-tree-scroll"
+      >
+        <el-tree
+          ref="tree"
+          :data="treeData"
+          node-key="id"
+          show-checkbox
+          default-expand-all
+          :props="defaultProps"
+          :filter-node-method="filterAccountNode"
+          @check="onTreeCheck"
+        >
+          <div
+            class="custom-tree-node"
+            :class="{ 'platform-leaf-node': !!data.url }"
+            slot-scope="{ data }"
+          >
+            <template v-if="!data.url">
+              <div class="account-group-row">
+                <span class="account-group-title">{{ data.title }}</span>
+                <span class="account-group-count">
+                  {{ (data.children || []).length }} 个账号
+                </span>
+                <el-button
+                  size="mini"
+                  type="text"
+                  @click.stop="verifyLogin(data)"
+                >
+                  验证登录
+                </el-button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="account-row">
+                <div class="account-cell account-primary-cell">
+                  <span class="account-platform-tag">{{ data.pt }}</span>
+                  <span class="account-name" :title="accountDisplayLabel(data)">
+                    {{ accountDisplayLabel(data) }}
+                  </span>
+                  <span
+                    v-if="data.proxyDisplay"
+                    class="account-proxy-chip"
+                    :title="'已配置代理 ' + data.proxyDisplay"
+                  >
+                    代理
+                  </span>
+                </div>
+                <div class="account-cell">
+                  <el-button
+                    type="text"
+                    size="mini"
+                    class="account-login-button"
+                    :class="{
+                      'is-online': data.loggedIn,
+                      'is-offline': !data.loggedIn,
+                    }"
+                    :title="
+                      data.loggedIn
+                        ? '点击重新登录'
+                        : '点击打开登录窗口'
+                    "
+                    @click.stop="reLogin(data)"
+                  >
+                    {{ data.loggedIn ? "已登录" : "未登录 · 重新登录" }}
+                  </el-button>
+                </div>
+                <div class="account-cell">
+                  <el-select
+                    v-if="
+                      platformSupportsCreativeStatement(data.pt) &&
+                      isPlatformNodeChecked(data.id)
+                    "
+                    :value="getPlatformStatement(data.id)"
+                    size="mini"
+                    class="platform-statement-select"
+                    popper-class="statement-select-dropdown"
+                    :title="getPlatformStatementDisplay(data)"
+                    @input="setPlatformStatement(data.id, $event)"
+                  >
+                    <el-option
+                      v-for="opt in getStatementOptionsForNode(data)"
+                      :key="opt.value"
+                      :label="getStatementOptionPlatformLabel(opt, data.pt)"
+                      :value="opt.value"
+                    />
+                  </el-select>
+                  <span v-else class="account-muted">
+                    {{
+                      platformSupportsCreativeStatement(data.pt)
+                        ? "勾选后设置"
+                        : "—"
+                    }}
+                  </span>
+                </div>
+                <div class="account-cell">
+                  <span
+                    class="account-mode-label"
+                    :class="{
+                      'is-warning': /待|不可/.test(
+                        getPlatformPublishModeLabel(data)
+                      ),
+                    }"
+                  >
+                    {{ getPlatformPublishModeLabel(data) }}
+                  </span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </el-tree>
+      </div>
+      <el-empty
+        v-if="treeData.length === 0"
+        description="请先在右上角添加媒体平台账号"
+      />
+      <el-empty
+        v-else-if="matchedAccountIds.length === 0"
+        :image-size="72"
+        description="没有符合筛选条件的账号"
+      />
+      </section>
+      <el-form
+        class="video-form publish-card publish-option-panel"
+        label-position="top"
+        aria-label="发布选项和账号"
+      >
+        <div class="publish-panel-heading">
+          <h3>发布方式</h3>
+          <p>设置排期和自动化选项，不影响已选账号。</p>
+        </div>
+        <template v-if="!dirBatchFiles.length">
+          <el-form-item label="定时发布">
+            <el-switch
+              v-model="scheduledPublish"
+              active-text="定时"
+              inactive-text="立即"
+            />
+            <el-checkbox
+              v-if="scheduledPublish"
+              v-model="preferNativeSchedule"
+              class="native-schedule-check"
+            >
+              优先原生定时
+            </el-checkbox>
+          </el-form-item>
+          <el-form-item v-if="scheduledPublish" label="发布时间">
+            <el-date-picker
+              ref="publishAtInput"
+              v-model="publishAt"
+              type="datetime"
+              value-format="yyyy-MM-dd HH:mm:ss"
+              placeholder="选择年月日时分秒"
+              style="width: 100%"
+            />
+            <p class="bt2-tip">
+              原生定时请将秒设为 00；抖音、视频号由平台排期，其他平台需软件运行到发布时间。
+            </p>
+          </el-form-item>
+        </template>
+        <div v-else class="schedule-readonly">
+          <span>目录批量排期</span>
+          <strong>{{ confirmScheduleSummary }}</strong>
+          <p>排期已在目录与声明步骤设置，可返回上一步修改。</p>
+        </div>
         <el-form-item label="是否显示自动化发布过程">
           <el-switch
             v-model="thisShow"
@@ -277,9 +606,9 @@
           />
         </el-form-item>
         <el-form-item label="作品下载权限">
-          <el-checkbox v-model="form.noDownload"
-            >禁止下载此作品（仅快手生效：取消勾选「允许下载此作品」并校验终态，未确认会中止发布）</el-checkbox
-          >
+          <el-checkbox v-model="form.noDownload">
+            禁止下载此作品（仅快手生效：取消勾选「允许下载此作品」并校验终态，未确认会中止发布）
+          </el-checkbox>
         </el-form-item>
         <el-form-item label="添加合集">
           <el-input
@@ -289,123 +618,7 @@
           />
         </el-form-item>
       </el-form>
-
-      <el-divider content-position="left">账号平台选择</el-divider>
-
-      <div v-if="treeData.length > 0" class="platform-tree-toolbar">
-        <el-checkbox
-          :indeterminate="checkAllIndeterminate"
-          v-model="checkAllPlatforms"
-          @change="handleCheckAllPlatforms"
-        >
-          全选
-        </el-checkbox>
-        <span class="batch-statement-wrap">
-          <span class="batch-statement-label">批量声明</span>
-          <el-select
-            v-model="batchCreativeStatement"
-            class="batch-statement-select"
-            popper-class="statement-select-dropdown"
-            size="small"
-            placeholder="选择声明"
-          >
-            <el-option
-              v-for="opt in batchStatementOptions"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-              @click.native="onBatchStatementOptionClick(opt.value)"
-            />
-          </el-select>
-          <el-button
-            type="text"
-            size="small"
-            :disabled="checkedPlatformNodes.length === 0"
-            @click="applyBatchCreativeStatement"
-          >
-            应用到已勾选
-          </el-button>
-        </span>
       </div>
-
-      <el-tree
-        v-if="treeData.length > 0"
-        ref="tree"
-        :data="treeData"
-        node-key="id"
-        show-checkbox
-        default-expand-all
-        :props="defaultProps"
-        @check="onTreeCheck"
-      >
-        <span
-          class="custom-tree-node"
-          :class="{ 'platform-leaf-node': !!data.url }"
-          slot-scope="{ data }"
-        >
-          <template v-if="!data.url">
-            <span>{{ data.title }}</span>
-            <el-button
-              size="mini"
-              type="text"
-              style="margin-left: 5px"
-              @click.stop="verifyLogin(data)"
-              >验证登录</el-button
-            >
-          </template>
-          <template v-else>
-            <div class="platform-leaf-main">
-              <span class="platform-leaf-name">{{ accountDisplayLabel(data) }}</span>
-              <span
-                v-if="data.proxyDisplay"
-                class="platform-leaf-proxy"
-                :title="'已配置代理 ' + data.proxyDisplay"
-              >
-                代理 {{ data.proxyDisplay }}
-              </span>
-              <span
-                class="platform-leaf-login"
-                :style="{ color: data.loggedIn ? 'green' : 'red' }"
-              >
-                <span
-                  v-if="data.loggedIn"
-                  class="login-ok"
-                  @click="reLogin(data)"
-                  >登录√</span
-                >
-                <span v-else @click="reLogin(data)">❌重新登录</span>
-              </span>
-            </div>
-            <div
-              v-if="
-                platformSupportsCreativeStatement(data.pt) &&
-                isPlatformNodeChecked(data.id)
-              "
-              class="platform-statement-row"
-            >
-              <el-select
-                :value="getPlatformStatement(data.id)"
-                size="mini"
-                class="platform-statement-select"
-                popper-class="statement-select-dropdown"
-                :title="getPlatformStatementDisplay(data)"
-                @input="setPlatformStatement(data.id, $event)"
-              >
-                <el-option
-                  v-for="opt in getStatementOptionsForNode(data)"
-                  :key="opt.value"
-                  :label="getStatementOptionPlatformLabel(opt, data.pt)"
-                  :value="opt.value"
-                />
-              </el-select>
-            </div>
-          </template>
-        </span>
-      </el-tree>
-      <el-empty
-        v-if="treeData.length === 0"
-        description="请先在右上角添加媒体平台账号"
-      />
 
       <div slot="footer" class="publish-footer">
         <span class="publish-summary">{{ publishSummary }}</span>
@@ -426,39 +639,97 @@
     </el-dialog>
 
     <el-dialog
-      :title="attrsDialogTitle"
-      class="publish-dialog"
+      title="发布视频"
+      class="publish-dialog publish-wizard-dialog"
       top="5vh"
       :close-on-click-modal="false"
       :visible.sync="attrsVisible"
       :close-on-press-escape="false"
       :show-close="!publishing"
-      width="min(920px, 94vw)"
+      width="min(1080px, 94vw)"
       @open="focusStep('confirmStep')"
       @close="handleStepClose"
     >
-      <p ref="confirmStep" class="confirm-content" tabindex="-1">
-        {{ dirBatchFiles.length ? `目录发布 · ${dirBatchFiles.length} 个视频` : form.bt1 }}
-      </p>
-      <el-table
-        :data="checkedPlatformNodes"
-        border
-        size="small"
-        style="width: 100%"
-      >
-        <el-table-column prop="pt" label="平台" width="100" />
-        <el-table-column label="账号" min-width="140">
-          <template slot-scope="{ row }">
-            {{ row.accountName || row.phone }}
-            <span v-if="row.defaultPublishToDraft" class="mm-text-2">（默认存草稿）</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="第三方属性" min-width="420">
-          <template slot-scope="{ row }">
+      <template slot="title">
+        <publish-wizard-header
+          :step="3"
+          :step-one-label="wizardStepOneLabel"
+          :material-label="wizardMaterialLabel"
+          :context-meta="wizardContextMeta"
+        />
+      </template>
+      <div ref="confirmStep" class="publish-step-body confirm-step-focus" tabindex="-1">
+        <div class="confirm-overview-grid">
+          <div class="confirm-overview-card">
+            <span>当前内容</span>
+            <strong :title="wizardMaterialLabel">{{ wizardMaterialLabel }}</strong>
+          </div>
+          <div class="confirm-overview-card">
+            <span>发布目标</span>
+            <strong>{{ confirmTargetSummary }}</strong>
+          </div>
+          <div class="confirm-overview-card">
+            <span>执行方式</span>
+            <strong>{{ confirmScheduleSummary }}</strong>
+          </div>
+          <div class="confirm-overview-card">
+            <span>默认存草稿</span>
+            <strong>{{ confirmDraftSummary }}</strong>
+          </div>
+        </div>
+
+        <section
+          class="publish-card confirm-list"
+          role="list"
+          aria-label="发布清单"
+        >
+          <div class="publish-panel-heading">
+            <h3>发布清单</h3>
+            <p>核对每个账号的执行结果；需要挂载商品的账号再展开第三方属性。</p>
+          </div>
+          <div v-if="!checkedPlatformNodes.length" class="confirm-empty">
+            请返回上一步选择发布账号。
+          </div>
+          <div
+            v-for="row in checkedPlatformNodes"
+            :key="row.id"
+            class="confirm-row"
+            role="listitem"
+          >
+            <div class="confirm-row-main">
+              <div class="confirm-target">
+                <span class="account-platform-tag">{{ row.pt }}</span>
+                <strong>{{ row.accountName || row.phone }}</strong>
+                <span v-if="row.proxyDisplay" class="account-proxy-chip">代理</span>
+                <span
+                  v-if="platformSupportsVideoLink(row.pt)"
+                  class="confirm-attr-summary"
+                >
+                  {{ getPlatformAttrSummary(row) }}
+                </span>
+              </div>
+              <span class="account-mode-label">
+                {{ getPlatformPublishModeLabel(row) }}
+              </span>
+              <el-button
+                v-if="platformSupportsVideoLink(row.pt)"
+                type="text"
+                size="mini"
+                class="confirm-attr-toggle"
+                @click="toggleAttrRow(row.id)"
+              >
+                {{ isAttrExpanded(row.id) ? "收起属性" : "编辑属性" }}
+              </el-button>
+              <span v-else class="confirm-attr-none">无需设置</span>
+            </div>
             <div
-              v-if="platformSupportsVideoLink(row.pt)"
-              class="attrs-link-cell"
+              v-if="isAttrExpanded(row.id)"
+              class="confirm-attr-body"
             >
+              <div
+                v-if="platformSupportsVideoLink(row.pt)"
+                class="attrs-link-cell"
+              >
               <el-select
                 :value="getPlatformVideoLinkType(row.id, row.pt)"
                 size="mini"
@@ -572,10 +843,9 @@
                 />
               </template>
             </div>
-            <span v-else class="attrs-unsupported">暂不支持第三方属性</span>
-          </template>
-        </el-table-column>
-      </el-table>
+            </div>
+          </div>
+        </section>
 
       <p v-if="attrsHasProductLink" class="bt2-tip">
         抖音需填写商品链接和短标题；快手商品须先加入货架，并填写完整原名。商品无法唯一匹配或挂载失败时停止发布，请人工检查后重试。
@@ -583,6 +853,7 @@
       <p v-if="attrsHasEntityLink" class="bt2-tip">
         挂载失败时不会直接发布：视频处理完成后会自动转存草稿并提示「需要处理」，请到视频号后台手动确认。
       </p>
+      </div>
 
       <div slot="footer" class="publish-footer">
         <span class="publish-summary">{{ publishSummary }}</span>
@@ -802,6 +1073,7 @@ import {
   validatePlatformTitle,
 } from "../../shared/videoMetadata.js";
 import { resolveVideoSchedule } from "../../shared/videoSchedule.js";
+import PublishWizardHeader from "./PublishWizardHeader.vue";
 import AiGenerateButton from "@/components/ai/AiGenerateButton.vue";
 
 function fileBaseName(p) {
@@ -909,7 +1181,7 @@ function buildVideoPublishRecord(payload, currentDate) {
 
 export default {
   name: "LocalVideoPublish",
-  components: { AiGenerateButton },
+  components: { PublishWizardHeader, AiGenerateButton },
   data() {
     return {
       ptConfig,
@@ -945,6 +1217,11 @@ export default {
       checkAllIndeterminate: false,
       batchCreativeStatement: CREATIVE_STATEMENT_DEFAULT,
       form: videoForm(),
+      platformExtraVisible: false,
+      accountSearch: "",
+      accountPlatformFilter: "all",
+      accountStatusFilter: "all",
+      expandedAttrIds: [],
       thisShow: false,
       closeWindow: true,
       scheduledPublish: false,
@@ -972,6 +1249,137 @@ export default {
   computed: {
     editorVisible() {
       return this.metaVisible || this.dirPublishVisible || this.platformVisible || this.attrsVisible;
+    },
+    wizardStepOneLabel() {
+      return this.dirBatchFiles.length ? "目录与声明" : "内容";
+    },
+    wizardMaterialLabel() {
+      if (this.dirBatchFiles.length) return `${this.dirBatchFiles.length} 个视频`;
+      return (
+        String(this.form.bt1 || this.form.title || this.displayFileName || "").trim() ||
+        "尚未填写发布内容"
+      );
+    },
+    wizardContextMeta() {
+      const parts = [];
+      if (this.dirBatchFiles.length) {
+        parts.push("目录批量");
+      } else if (this.localFilePath) {
+        parts.push("本地视频");
+      }
+      if (this.checkedPlatformNodes.length) {
+        parts.push(`已选 ${this.checkedPlatformNodes.length} 个账号`);
+      }
+      if (this.scheduledPublish) parts.push("定时发布");
+      return parts.join(" · ") || "三步完成发布";
+    },
+    accountFilterSignature() {
+      return [
+        this.accountSearch,
+        this.accountPlatformFilter,
+        this.accountStatusFilter,
+      ].join("\u0000");
+    },
+    accountPlatformOptions() {
+      return [
+        ...new Set(
+          this.getAllPlatformLeafNodes()
+            .map((node) => node.pt)
+            .filter(Boolean)
+        ),
+      ];
+    },
+    matchedAccountIds() {
+      const keyword = String(this.accountSearch || "").trim().toLowerCase();
+      return this.getAllPlatformLeafNodes()
+        .filter((node) => {
+          if (
+            this.accountPlatformFilter !== "all" &&
+            node.pt !== this.accountPlatformFilter
+          ) {
+            return false;
+          }
+          if (
+            this.accountStatusFilter === "loggedIn" &&
+            !node.loggedIn
+          ) {
+            return false;
+          }
+          if (
+            this.accountStatusFilter === "loggedOut" &&
+            node.loggedIn
+          ) {
+            return false;
+          }
+          if (
+            this.accountStatusFilter === "defaultDraft" &&
+            !node.defaultPublishToDraft
+          ) {
+            return false;
+          }
+          if (!keyword) return true;
+          return [
+            this.accountDisplayLabel(node),
+            node.accountName,
+            node.phone,
+            node.pt,
+            node.group,
+            node.proxyDisplay,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase()
+            .includes(keyword);
+        })
+        .map((node) => node.id);
+    },
+    matchedAccountIdSet() {
+      return new Set(this.matchedAccountIds);
+    },
+    accountFilterSummary() {
+      const total = this.getAllPlatformLeafNodes().length;
+      return `${this.matchedAccountIds.length} / ${total} 个账号`;
+    },
+    confirmTargetSummary() {
+      const accounts = this.checkedPlatformNodes;
+      if (!accounts.length) return "未选择账号";
+      const platforms = new Set(accounts.map((account) => account.pt).filter(Boolean));
+      return `${accounts.length} 个账号 · ${platforms.size} 个平台`;
+    },
+    confirmScheduleSummary() {
+      const accounts = this.checkedPlatformNodes;
+      if (!accounts.length) {
+        if (!this.scheduledPublish) return "立即发布";
+        if (!this.publishAt) return "定时发布 · 待选时间";
+        return `${this.preferNativeSchedule ? "优先原生定时" : "软件定时"} · ${this.publishAt}`;
+      }
+      const publishAccounts = accounts.filter(
+        (account) => !resolveEffectivePublishMode(false, account).publishToDraft
+      );
+      if (!publishAccounts.length) return "存草稿";
+      if (!this.scheduledPublish) return "立即发布";
+      if (!this.publishAt) return "定时发布 · 待选时间";
+      const modes = new Set();
+      for (const account of publishAccounts) {
+        const schedule = this.scheduleForPlatform(account, false);
+        if (!schedule.ok) return "定时待完善";
+        modes.add(schedule.mode);
+      }
+      const modeLabel =
+        modes.size > 1
+          ? "平台/软件混合定时"
+          : modes.has("native")
+          ? "平台定时"
+          : "软件定时";
+      return `${modeLabel} · ${this.publishAt}`;
+    },
+    confirmDraftSummary() {
+      const drafts = this.checkedPlatformNodes.filter(
+        (account) => account.defaultPublishToDraft
+      ).length;
+      if (!drafts) return "无";
+      if (drafts === this.checkedPlatformNodes.length) return "全部账号";
+      return `${drafts} 个账号`;
     },
     dirPreviewRows() {
       return this.dirXlsxRows.map((row, index) => {
@@ -1033,11 +1441,6 @@ export default {
       });
       return result;
     },
-    attrsHasSph() {
-      return this.checkedPlatformNodes.some((node) =>
-        platformSupportsVideoLink(node.pt)
-      );
-    },
     attrsHasProductLink() {
       return this.checkedPlatformNodes.some((node) => {
         const info = this.getPlatformVideoLinkTypeInfo(node);
@@ -1050,8 +1453,10 @@ export default {
         return type === "mini_drama" || type === "sph_series";
       });
     },
-    attrsDialogTitle() {
-      return this.attrsHasSph ? "设置第三方属性" : "确认发布账号";
+  },
+  watch: {
+    accountFilterSignature() {
+      this.applyAccountFilters();
     },
   },
   mounted() {
@@ -1784,6 +2189,65 @@ export default {
       this.checkAllPlatforms = total > 0 && count === total;
       this.checkAllIndeterminate = count > 0 && count < total;
     },
+    /** 筛选只影响树节点展示；完整 treeData 与已勾选账号保持不变。 */
+    filterAccountNode(value, data, node) {
+      if (
+        !String(this.accountSearch || "").trim() &&
+        this.accountPlatformFilter === "all" &&
+        this.accountStatusFilter === "all"
+      ) {
+        return true;
+      }
+      const item =
+        data && typeof data === "object" ? data : node?.data || value;
+      if (!item || typeof item !== "object") return false;
+      if (item.url) return this.matchedAccountIdSet.has(item.id);
+      return (item.children || []).some((child) =>
+        this.matchedAccountIdSet.has(child.id)
+      );
+    },
+    applyAccountFilters() {
+      const tree = this.$refs.tree;
+      if (!tree || !this.platformVisible || typeof tree.filter !== "function") {
+        return;
+      }
+      tree.filter(this.accountFilterSignature);
+    },
+    getPlatformPublishModeLabel(row) {
+      const effectiveMode = resolveEffectivePublishMode(false, row);
+      if (effectiveMode.publishToDraft) {
+        return row.defaultPublishToDraft ? "默认存草稿" : "存草稿";
+      }
+      if (!this.scheduledPublish) return "立即发布";
+      if (!this.publishAt) return "定时待设置";
+      const schedule = this.scheduleForPlatform(row, false);
+      if (!schedule.ok) return "定时待完善";
+      return schedule.mode === "native" ? "平台定时" : "软件定时";
+    },
+    getPlatformAttrSummary(row) {
+      const type = this.getPlatformVideoLinkType(row.id, row.pt);
+      if (!type || type === VIDEO_LINK_TYPES.NONE) return "不挂载";
+      const option = this.getPlatformVideoLinkOptions(row.pt).find(
+        (item) => item.type === type
+      );
+      const info = this.getPlatformVideoLinkTypeInfo(row);
+      const complete =
+        Boolean(this.getPlatformVideoLinkValue(row.id).trim()) &&
+        (!info?.requiresShortTitle ||
+          Boolean(this.getPlatformVideoLinkShortTitle(row.id).trim()));
+      const label = option?.label || type;
+      return info && info.inputKind !== "none"
+        ? `${label} · ${complete ? "已填写" : "待填写"}`
+        : label;
+    },
+    toggleAttrRow(id) {
+      this.expandedAttrIds = this.expandedAttrIds.includes(id)
+        ? this.expandedAttrIds.filter((item) => item !== id)
+        : [...this.expandedAttrIds, id];
+    },
+    isAttrExpanded(id) {
+      return this.expandedAttrIds.includes(id);
+    },
     isPlatformNodeChecked(id) {
       return this.checkedPlatformIds.includes(id);
     },
@@ -1854,12 +2318,6 @@ export default {
           this.$message.success(`已为 ${applied} 个账号设置创作声明`);
         }
       }
-    },
-    // 用户点了批量声明下拉的任意选项（包括"二次选中相同值"），
-    // 都强制覆盖所有已勾选支持平台账号的声明值。
-    onBatchStatementOptionClick(value) {
-      this.batchCreativeStatement = normalizeCreativeStatement(value);
-      this.applyBatchCreativeStatement({ silent: true });
     },
     isVideohaoPlatform(platform) {
       return String((platform && platform.pt) || "").includes("视频号");
@@ -1940,13 +2398,9 @@ export default {
       const nextBt2 = sanitizeVideohaoBt2Input(this.form.shortTitle);
       if (nextBt2 !== this.form.shortTitle) {
         this.form.shortTitle = nextBt2;
+        this.platformExtraVisible = true;
         this.warnBt2SpecialPunctuation();
         this.focusStep("bt2Input");
-        return;
-      }
-      const publishAtError = this.validatePublishAt();
-      if (publishAtError) {
-        this.$message.warning(publishAtError);
         return;
       }
       this.showAccounts();
@@ -1960,6 +2414,7 @@ export default {
       const editor = this.editorId;
       this.$nextTick(() => {
         if (editor !== this.editorId || !this.platformVisible) return;
+        this.applyAccountFilters();
         this.$refs.tree?.setCheckedKeys(this.checkedPlatformIds);
         this.onTreeCheck();
       });
@@ -1982,6 +2437,28 @@ export default {
         this.$message.warning("请至少选择一个平台");
         return;
       }
+      if (!this.dirBatchFiles.length) {
+        const publishAtError = this.validatePublishAt();
+        if (publishAtError) {
+          this.$message.warning(publishAtError);
+          this.$nextTick(() => this.$refs.publishAtInput?.focus?.());
+          return;
+        }
+      }
+      const targetIds = new Set(platforms.map((node) => node.id));
+      const expanded = new Set(
+        this.expandedAttrIds.filter((id) => targetIds.has(id))
+      );
+      platforms.forEach((node) => {
+        if (
+          platformSupportsVideoLink(node.pt) &&
+          this.getPlatformVideoLinkType(node.id, node.pt) !==
+            VIDEO_LINK_TYPES.NONE
+        ) {
+          expanded.add(node.id);
+        }
+      });
+      this.expandedAttrIds = [...expanded];
       // 先打开第 3 步，再关第 2 步，避免 platform close 误触发 resetState
       this.attrsVisible = true;
       this.platformVisible = false;
@@ -2025,6 +2502,13 @@ export default {
       this.dirPublishVisible = false;
       this.setLocalVideo(filePath);
       this.form = videoForm(filePath, fields);
+      this.platformExtraVisible = Boolean(
+        this.form.shortTitle || this.form.horizontalCoverPath
+      );
+      this.accountSearch = "";
+      this.accountPlatformFilter = "all";
+      this.accountStatusFilter = "all";
+      this.expandedAttrIds = [];
       this.bqTags = normalizeVideoTags(fields.tags || fields.bq);
       this.bqComposing = false;
       this.treeData = [];
@@ -2143,6 +2627,7 @@ export default {
         account.loggedIn = isAccountLoginFlagSet(flagName) ||
           document.cookie.split(";").some((item) => item.trim() === `${flagName}=true`);
       }
+      this.applyAccountFilters();
     },
 
     async reLogin(item) {
@@ -2680,16 +3165,102 @@ export default {
   flex: 1;
   min-width: 0;
 }
+.publish-wizard-dialog :deep(.el-dialog) {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.publish-wizard-dialog :deep(.el-dialog__header) {
+  padding: 16px 24px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.publish-wizard-dialog :deep(.el-dialog__title) {
+  display: block;
+  width: 100%;
+  color: var(--text);
+  font-size: inherit;
+  line-height: 1.4;
+}
+.publish-wizard-dialog :deep(.el-dialog__headerbtn) {
+  top: 18px;
+  right: 20px;
+}
+.publish-wizard-dialog :deep(.el-dialog__body) {
+  padding: 16px 22px 18px;
+  overscroll-behavior: contain;
+}
+.publish-wizard-dialog :deep(.el-dialog__footer) {
+  padding: 13px 22px;
+}
+.publish-card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+}
+.publish-panel-heading {
+  margin-bottom: 14px;
+}
+.publish-panel-heading h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.publish-panel-heading p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.publish-form-section-title {
+  margin-bottom: 14px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.field-hint {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.field-hint.is-error {
+  color: var(--err);
+}
+.editor-step-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.8fr);
+  gap: 16px;
+  align-items: start;
+}
+.meta-form {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  margin-bottom: 0;
+  padding: 18px 18px 4px;
+}
+.publish-preview-panel {
+  position: sticky;
+  top: 0;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  padding: 16px;
+}
 .file-field-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 .file-thumb {
-  flex: 0 0 84px;
-  width: 84px;
-  height: 84px;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
   padding: 0;
   border: 1px dashed var(--line);
   border-radius: var(--radius-md);
@@ -2706,7 +3277,7 @@ export default {
   outline-color: var(--acc);
 }
 .file-thumb i {
-  font-size: 36px;
+  font-size: 44px;
   color: var(--text-2);
 }
 .file-thumb-image {
@@ -2721,7 +3292,11 @@ export default {
 .file-name {
   font-size: 14px;
   color: var(--text);
-  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+.file-name strong {
+  color: var(--text-2);
+  font-weight: 500;
 }
 .file-tip {
   margin-top: 4px;
@@ -2735,6 +3310,38 @@ export default {
   padding: 0;
   margin-right: 12px;
 }
+.preview-status-list {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.preview-status-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+.preview-status-list > div + div {
+  border-top: 1px solid var(--line);
+}
+.preview-status-list dt {
+  flex: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.preview-status-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-status-list dd.is-error {
+  color: var(--err);
+}
 .cover-field-row {
   display: flex;
   align-items: center;
@@ -2747,33 +3354,47 @@ export default {
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
-.meta-form {
-  min-width: 0;
-  margin-bottom: 8px;
+.platform-extra-section {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
 }
-@media (min-width: 1100px) {
-  .video-editor :deep(.el-dialog__body) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(260px, 30%);
-    align-items: start;
-    column-gap: 28px;
-  }
-  .meta-form {
-    grid-area: 1 / 1;
-  }
-  .file-field-row {
-    grid-area: 1 / 2;
-    position: sticky;
-    top: 0;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .file-thumb {
-    width: 100%;
-    height: auto;
-    aspect-ratio: 4 / 3;
-    flex: none;
-  }
+.platform-extra-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.platform-extra-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.platform-extra-toggle strong {
+  font-size: 13px;
+}
+.platform-extra-toggle small,
+.platform-extra-toggle i {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.platform-extra-toggle:hover strong,
+.platform-extra-toggle:focus-visible {
+  color: var(--acc);
+  outline-color: var(--acc);
+}
+.platform-extra-body {
+  padding-top: 6px;
+}
+.platform-extra-body :deep(.el-form-item:last-child) {
+  margin-bottom: 8px;
 }
 .directory-row {
   margin-bottom: 16px;
@@ -2784,11 +3405,6 @@ export default {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.confirm-content {
-  margin: 0 0 12px;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
 .bt2-tip {
   margin: 8px 0 0;
   font-size: 12px;
@@ -2796,118 +3412,436 @@ export default {
   color: var(--text-2);
 }
 .video-form {
-  margin-bottom: 16px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.account-step-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 304px);
+  gap: 16px;
+  align-items: start;
+}
+.account-step-focus:focus,
+.confirm-step-focus:focus {
+  outline: none;
+}
+.account-panel {
+  --account-columns: minmax(0, 1.65fr) minmax(96px, 0.72fr) minmax(124px, 0.86fr)
+    minmax(96px, 0.72fr);
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  padding: 16px;
+}
+.publish-option-panel {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 16px;
+}
+.publish-option-panel :deep(.el-form-item) {
+  margin-bottom: 14px;
+}
+.publish-option-panel :deep(.el-form-item:last-child) {
+  margin-bottom: 0;
+}
+.publish-option-panel :deep(.el-form-item__label) {
+  padding-bottom: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.native-schedule-check {
+  margin-left: 12px;
+}
+.schedule-readonly {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.schedule-readonly span,
+.schedule-readonly strong {
+  display: block;
+}
+.schedule-readonly span {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.schedule-readonly strong {
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.schedule-readonly p {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.account-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.account-search-input {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+.account-filter-select {
+  width: 112px;
+}
+.account-result-count {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .platform-tree-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+.account-selected-count {
+  color: var(--text-2);
+  font-size: 12px;
 }
 .batch-statement-wrap {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
 }
 .batch-statement-label {
-  font-size: 13px;
-  color: #606266;
+  font-size: 12px;
+  color: var(--text-2);
 }
 .batch-statement-select {
-  width: 200px;
+  width: 156px;
+}
+.account-list-head {
+  display: grid;
+  grid-template-columns: var(--account-columns);
+  gap: 8px;
+  padding: 8px 14px 8px 64px;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.account-tree-scroll {
+  max-height: min(46vh, 390px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--bg);
+  overscroll-behavior: contain;
 }
 .custom-tree-node {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
 }
 .custom-tree-node.platform-leaf-node {
-  flex-direction: column;
-  align-items: stretch;
-  width: 180px;
-  min-width: 180px;
-  box-sizing: border-box;
+  width: 100%;
 }
-.platform-leaf-main {
+.account-group-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   width: 100%;
 }
-.platform-leaf-name {
-  margin-right: 4px;
-  /* 带上账号名后可能较长：在 180px 的节点内换行，不撑破布局 */
-  max-width: 100%;
-  word-break: break-all;
+.account-group-title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
 }
-.platform-leaf-proxy {
-  margin-right: 4px;
+.account-group-count {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.account-group-row .el-button {
+  padding: 0;
+  margin-left: auto;
   font-size: 12px;
-  color: #409eff;
 }
-.platform-statement-row {
+.account-row {
+  display: grid;
+  grid-template-columns: var(--account-columns);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   width: 100%;
-  margin-top: 6px;
+  padding: 2px 0;
+}
+.account-cell {
+  min-width: 0;
+}
+.account-primary-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.account-platform-tag,
+.account-proxy-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.account-platform-tag {
+  border: 1px solid var(--line);
+  background: var(--acc-soft);
+  color: var(--acc);
+}
+.account-proxy-chip {
+  border: 1px solid var(--line);
+  color: var(--text-2);
+}
+.account-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-login-button {
+  padding: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.account-login-button.is-online {
+  color: var(--ok);
+}
+.account-login-button.is-offline {
+  color: var(--err);
+}
+.account-muted,
+.confirm-attr-none {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.account-mode-label {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.account-mode-label.is-warning {
+  color: var(--warn);
 }
 .platform-statement-select {
   width: 100%;
+  max-width: 156px;
+}
+:deep(.platform-statement-select .el-input__inner) {
+  height: 26px;
+  padding: 0 24px 0 8px;
+  font-size: 12px;
+  line-height: 26px;
+}
+.confirm-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.confirm-overview-card {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+}
+.confirm-overview-card span,
+.confirm-overview-card strong {
+  display: block;
+}
+.confirm-overview-card span {
+  color: var(--text-2);
+  font-size: 11px;
+}
+.confirm-overview-card strong {
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.confirm-list.publish-card {
+  padding: 16px;
+}
+.confirm-empty {
+  padding: 20px 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.confirm-row {
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+.confirm-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+}
+.confirm-target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.confirm-target strong {
+  min-width: 0;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.confirm-attr-summary {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.confirm-attr-toggle {
+  padding: 0;
+  font-size: 12px;
+}
+.confirm-attr-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
 }
 .attrs-link-cell {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-.attrs-link-type {
-  width: 110px;
-}
-.attrs-product-select {
-  width: 220px;
+  min-width: 0;
 }
 .attrs-entity-sub {
-  margin-left: 8px;
-  color: #909399;
+  margin-left: 6px;
+  color: var(--text-2);
   font-size: 12px;
+}
+.attrs-link-type {
+  flex: 0 1 120px;
+  min-width: 100px;
+}
+.attrs-product-select,
+.attrs-link-value {
+  flex: 1 1 170px;
+  min-width: 140px;
+  max-width: 240px;
 }
 .attrs-product-id {
-  width: 160px;
-}
-.attrs-link-value {
-  width: 220px;
-  margin-left: 6px;
-}
-.attrs-unsupported {
-  color: #909399;
-  font-size: 12px;
-}
-:deep(.platform-statement-select .el-input) {
-  width: 100%;
-}
-:deep(.platform-statement-select .el-input__inner) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.login-ok {
-  padding-left: 10px;
-  cursor: pointer;
+  flex: 0 1 160px;
+  min-width: 130px;
 }
 :deep(.el-tree-node__content) {
   height: auto;
-  min-height: 26px;
-  align-items: flex-start;
-  padding-top: 3px;
-  padding-bottom: 3px;
+  min-height: 36px;
+  align-items: center;
+  padding-top: 4px;
+  padding-bottom: 4px;
 }
 :deep(.el-tree-node__content > .el-checkbox) {
-  margin-top: 2px;
+  margin-right: 6px;
 }
-:deep(.el-tree-node.is-expanded > .el-tree-node__children) {
-  display: flex;
-  flex-wrap: wrap;
+@media (max-width: 900px) {
+  .editor-step-layout,
+  .account-step-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .meta-form {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .publish-preview-panel {
+    position: static;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .account-panel {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .publish-option-panel {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .confirm-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .account-panel {
+    --account-columns: minmax(0, 1fr) auto;
+  }
+  .account-list-head {
+    display: none;
+  }
+  .account-tree-scroll {
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+  .account-row {
+    row-gap: 5px;
+  }
+  .account-row .account-cell:nth-child(3) {
+    grid-column: 1;
+  }
+  .account-row .account-cell:nth-child(4) {
+    grid-column: 2;
+  }
+  .batch-statement-wrap {
+    width: 100%;
+    margin-left: 0;
+  }
+  .confirm-row-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .confirm-target {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 560px) {
+  .publish-wizard-dialog :deep(.el-dialog__header) {
+    padding: 14px 16px 12px;
+  }
+  .publish-wizard-dialog :deep(.el-dialog__body) {
+    padding: 14px;
+  }
+  .meta-form :deep(.el-form-item__label) {
+    float: none;
+    display: block;
+    width: auto !important;
+    padding-right: 0;
+    text-align: left;
+  }
+  .meta-form :deep(.el-form-item__content) {
+    margin-left: 0 !important;
+  }
+  .confirm-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
 

@@ -18,6 +18,7 @@ function loadPublishForm(name, { mocks = {}, document, localStorage } = {}) {
   const localRequire = createRequire(file);
   function load(request) {
     if (Object.hasOwn(mocks, request)) return mocks[request];
+    if (request.endsWith(".vue")) return {};
     if (request.startsWith("@/")) return localRequire(path.join(renderer, request.slice(2)));
     return localRequire(request);
   }

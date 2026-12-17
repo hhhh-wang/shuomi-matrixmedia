@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { loadPublishForm } = require("./load-publish-form");
 
@@ -159,6 +160,233 @@ async function directoryFlow() {
   assert.equal(editor.dirPath, "");
   assert.deepEqual(editor.dirXlsxRows, []);
   assert.deepEqual(editor.dirChecks, []);
+}
+
+function createWizardEditor() {
+  const messages = [];
+  const filterCalls = [];
+  let visibleAccountIds = [];
+  let selected = [];
+  let focusCount = 0;
+  const loaded = loadPublishForm("LocalVideoPublish", {
+    mocks: {
+      electron: {
+        ipcRenderer: { send: () => assert.fail("编辑期间不得发送任务") },
+        nativeImage: {},
+      },
+      "@/utils/dataRequest": () => assert.fail("编辑期间不得写入历史"),
+      "@/utils/configUrl": {},
+      "@/utils/openLoginWindow": () => assert.fail("编辑期间不得弹出登录"),
+      "@/components/ai/AiGenerateButton.vue": {},
+    },
+    document: { cookie: "" },
+    localStorage: { getItem: () => "{}" },
+  });
+  const editor = {
+    ...loaded.data(),
+    ...loaded.methods,
+    watch: loaded.watch,
+    $nextTick: (callback) => callback(),
+    $set: (target, key, value) => {
+      target[key] = value;
+    },
+    $delete: (target, key) => {
+      delete target[key];
+    },
+    $message: {
+      warning: (text) => messages.push(["warning", text]),
+      error: (text) => messages.push(["error", text]),
+      success: (text) => messages.push(["success", text]),
+      info: (text) => messages.push(["info", text]),
+    },
+  };
+  const tree = {
+    filter(value) {
+      filterCalls.push(value);
+      editor.treeData.forEach((group) => {
+        editor.filterAccountNode(value, group);
+        (group.children || []).forEach((node) => {
+          editor.filterAccountNode(value, node);
+        });
+      });
+      visibleAccountIds = editor.getAllPlatformLeafNodes()
+        .filter((node) => editor.filterAccountNode(value, node))
+        .map((node) => node.id);
+    },
+    setCheckedKeys(keys) {
+      selected = editor.getAllPlatformLeafNodes().filter((node) => keys.includes(node.id));
+      editor.checkedPlatformIds = selected.map((node) => node.id);
+    },
+    getCheckedNodes: () => selected,
+  };
+  editor.$refs = {
+    tree,
+    publishAtInput: {
+      focus() {
+        focusCount += 1;
+      },
+    },
+  };
+  for (const [key, getter] of Object.entries(loaded.computed)) {
+    Object.defineProperty(editor, key, { get: getter });
+  }
+  const dy = {
+    id: "dy", pt: "抖音", phone: "甲", accountName: "抖音主号", group: "甲组",
+    url: "local", loggedIn: true, proxyDisplay: "127.0.0.1:8080",
+  };
+  const ks = {
+    id: "ks", pt: "快手", phone: "乙", accountName: "快手账号", group: "甲组",
+    url: "local", loggedIn: false,
+  };
+  const sph = {
+    id: "sph", pt: "视频号", phone: "丙", accountName: "视频号主号", group: "甲组",
+    url: "local", loggedIn: true, defaultPublishToDraft: true,
+  };
+  const sph2 = {
+    id: "sph2", pt: "视频号", phone: "丁", accountName: "视频号副号", group: "乙组",
+    url: "local", loggedIn: true,
+  };
+  editor.treeData = [
+    { id: "group-a", title: "甲组", children: [dy, ks, sph] },
+    { id: "group-b", title: "乙组", children: [sph2] },
+  ];
+  editor.checkedPlatformIds = [dy.id, sph.id];
+  selected = [dy, sph];
+  return {
+    editor,
+    accounts: { dy, ks, sph, sph2 },
+    messages,
+    filterCalls,
+    focus: () => focusCount,
+    selected: () => selected,
+    visibleAccountIds: () => visibleAccountIds,
+  };
+}
+
+function wizardLayoutFlow() {
+  const source = fs.readFileSync(
+    path.resolve(__dirname, "../src/renderer/components/LocalVideoPublish.vue"),
+    "utf8"
+  );
+  assert.match(source, /页面改造标签：三步发布弹窗 · 方案A\+C · 2026-12-17/);
+  assert.ok(source.includes('data-page-redesign="三步发布弹窗-方案A+C-20261217"'));
+  assert.equal((source.match(/<publish-wizard-header/g) || []).length, 3);
+  assert.ok(source.includes('v-show="matchedAccountIds.length > 0"'));
+  assert.equal(source.includes("@click.native=\"onBatchStatementOptionClick"), false);
+  assert.ok(source.includes("@click=\"applyBatchCreativeStatement\""));
+
+  const header = loadPublishForm("PublishWizardHeader");
+  assert.deepEqual(
+    header.computed.steps.call({ stepOneLabel: "目录与声明" }).map((item) => item.label),
+    ["目录与声明", "账号与方式", "属性与确认"]
+  );
+
+  const fixture = createWizardEditor();
+  const { editor } = fixture;
+  assert.deepEqual(editor.accountPlatformOptions, ["抖音", "快手", "视频号"]);
+  assert.deepEqual(editor.matchedAccountIds, ["dy", "ks", "sph", "sph2"]);
+  assert.equal(editor.filterAccountNode(editor.accountFilterSignature), true);
+  editor.accountSearch = "乙组";
+  assert.deepEqual(editor.matchedAccountIds, ["sph2"]);
+  assert.equal(editor.filterAccountNode(editor.accountFilterSignature, editor.treeData[0]), false);
+  assert.equal(editor.filterAccountNode(editor.accountFilterSignature, editor.treeData[1]), true);
+  assert.equal(editor.filterAccountNode(editor.accountFilterSignature, fixture.accounts.sph2), true);
+  editor.accountSearch = "8080";
+  assert.deepEqual(editor.matchedAccountIds, ["dy"]);
+  editor.accountSearch = "";
+  editor.accountPlatformFilter = "快手";
+  assert.deepEqual(editor.matchedAccountIds, ["ks"]);
+  editor.accountPlatformFilter = "all";
+  editor.accountStatusFilter = "loggedOut";
+  assert.deepEqual(editor.matchedAccountIds, ["ks"]);
+  editor.accountStatusFilter = "defaultDraft";
+  assert.deepEqual(editor.matchedAccountIds, ["sph"]);
+  editor.platformVisible = true;
+  editor.watch.accountFilterSignature.call(editor);
+  assert.equal(fixture.filterCalls.length, 1);
+  assert.deepEqual(fixture.visibleAccountIds(), ["sph"]);
+  assert.deepEqual(editor.checkedPlatformIds, ["dy", "sph"]);
+  assert.deepEqual(fixture.selected().map((node) => node.id), ["dy", "sph"]);
+  assert.equal(editor.accountFilterSummary, "1 / 4 个账号");
+  editor.handleCheckAllPlatforms(true);
+  assert.deepEqual(editor.checkedPlatformIds, ["dy", "ks", "sph", "sph2"]);
+  editor.batchCreativeStatement = "ai_generated";
+  editor.applyBatchCreativeStatement();
+  assert.ok(["dy", "ks", "sph", "sph2"].every(
+    (id) => editor.getPlatformStatement(id) === "ai_generated"
+  ));
+
+  editor.setPlatformVideoLinkType("sph", "视频号", "official_article");
+  assert.equal(editor.getPlatformAttrSummary(fixture.accounts.sph), "公众号文章 · 待填写");
+  editor.setPlatformVideoLinkValue("sph", "视频号", "https://example.test/article");
+  assert.equal(editor.getPlatformAttrSummary(fixture.accounts.sph), "公众号文章 · 已填写");
+
+  editor.scheduledPublish = true;
+  editor.publishAt = "";
+  assert.equal(editor.getPlatformPublishModeLabel(fixture.accounts.sph), "默认存草稿");
+  assert.equal(editor.getPlatformPublishModeLabel(fixture.accounts.dy), "定时待设置");
+  editor.publishAt = "2090-01-01 10:00:00";
+  editor.preferNativeSchedule = true;
+  assert.equal(editor.getPlatformPublishModeLabel(fixture.accounts.dy), "平台定时");
+  assert.equal(editor.getPlatformPublishModeLabel(fixture.accounts.ks), "软件定时");
+  editor.checkedPlatformIds = ["dy", "ks"];
+  assert.match(editor.confirmScheduleSummary, /平台\/软件混合定时 · 2090-01-01/);
+  editor.checkedPlatformIds = ["sph"];
+  assert.equal(editor.confirmScheduleSummary, "存草稿");
+
+  const noAccount = createWizardEditor();
+  noAccount.editor.platformVisible = true;
+  noAccount.editor.checkedPlatformIds = [];
+  noAccount.editor.scheduledPublish = true;
+  noAccount.editor.publishAt = "";
+  noAccount.editor.onPlatformNext();
+  assert.equal(noAccount.messages.at(-1)[1], "请至少选择一个平台");
+  assert.equal(noAccount.focus(), 0);
+
+  const fresh = createWizardEditor();
+  fresh.editor.metaVisible = true;
+  fresh.editor.localFilePath = filePath;
+  fresh.editor.form.bt1 = "待发布标题";
+  fresh.editor.scheduledPublish = true;
+  fresh.editor.publishAt = "";
+  fresh.editor.onMetaNext();
+  assert.equal(fresh.editor.platformVisible, true);
+  assert.equal(fresh.editor.metaVisible, false);
+  fresh.editor.onPlatformNext();
+  assert.equal(fresh.editor.attrsVisible, false);
+  assert.equal(fresh.editor.platformVisible, true);
+  assert.match(fresh.messages.at(-1)[1], /请选择定时发布时间/);
+  assert.equal(fresh.focus(), 1);
+  fresh.editor.publishAt = "2090-01-01 10:00:00";
+  fresh.editor.onPlatformNext();
+  assert.equal(fresh.editor.attrsVisible, true);
+  assert.deepEqual(fresh.editor.expandedAttrIds, []);
+  fresh.editor.toggleAttrRow("ks");
+  assert.equal(fresh.editor.isAttrExpanded("ks"), true);
+  fresh.editor.toggleAttrRow("ks");
+  assert.equal(fresh.editor.isAttrExpanded("ks"), false);
+  fresh.editor.goBackToPlatform();
+  fresh.editor.setPlatformVideoLinkType("sph", "视频号", "official_article");
+  fresh.editor.onPlatformNext();
+  assert.deepEqual(fresh.editor.expandedAttrIds, ["sph"]);
+  fresh.editor.goBackToPlatform();
+  fresh.editor.checkedPlatformIds = ["ks"];
+  fresh.editor.onPlatformNext();
+  assert.deepEqual(fresh.editor.expandedAttrIds, []);
+
+  fresh.editor.accountSearch = "乙组";
+  fresh.editor.accountPlatformFilter = "快手";
+  fresh.editor.accountStatusFilter = "defaultDraft";
+  fresh.editor.expandedAttrIds = ["sph"];
+  fresh.editor.platformExtraVisible = false;
+  fresh.editor.resetState(filePath, { shortTitle: "六个字的短标题", coverPath: cover });
+  assert.equal(fresh.editor.platformExtraVisible, true);
+  assert.equal(fresh.editor.accountSearch, "");
+  assert.equal(fresh.editor.accountPlatformFilter, "all");
+  assert.equal(fresh.editor.accountStatusFilter, "all");
+  assert.deepEqual(fresh.editor.expandedAttrIds, []);
+  fresh.editor.resetState(filePath);
+  assert.equal(fresh.editor.platformExtraVisible, false);
 }
 
 function submissionEditor({ accounts, save } = {}) {
@@ -417,6 +645,7 @@ async function directorySubmissionFlow() {
 (async () => {
   await videoFlow();
   await directoryFlow();
+  wizardLayoutFlow();
   await submissionFlow();
   await directorySubmissionFlow();
   assert.deepEqual(warnings, []);
