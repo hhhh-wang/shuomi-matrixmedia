@@ -39,7 +39,7 @@ for (const [key, getter] of Object.entries(component.computed)) {
 
 function assertFresh() {
   assert.equal(editor.scheduledPublish, false);
-  assert.equal(editor.preferNativeSchedule, false);
+  assert.equal(editor.preferNativeSchedule, true);
   assert.equal(editor.publishAt, "");
   assert.equal(editor.republishContext, null);
   assert.equal(editor.republishTextOtherName, "");
@@ -56,7 +56,7 @@ async function videoFlow() {
     form: { title: "历史名称", bt1: "历史标题", bdText: "旧简介", bq: "#旧标签", coverPath: cover,
       noDownload: true, collection: "旧合集" },
   });
-  assert.equal(editor.preferNativeSchedule, false);
+  assert.equal(editor.preferNativeSchedule, true);
   assert.deepEqual(editor.checkedPlatformIds, [account.id]);
   editor.goBackToMeta();
   editor.handleStepClose();
@@ -550,6 +550,7 @@ async function submissionFlow() {
       : saved(request, index),
   });
   scheduled.form.scheduledPublish = true;
+  scheduled.form.preferNativeSchedule = false;
   scheduled.form.publishAt = "2090-01-01 10:00:00";
   await scheduled.form.handleBatchPublish();
   assert.equal(scheduled.writes.length, 2);

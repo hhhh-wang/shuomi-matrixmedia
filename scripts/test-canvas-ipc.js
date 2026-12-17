@@ -66,6 +66,7 @@ function setup() {
     probe: async () => state.user,
     logout: async () => actions.push("logout"),
     list: async ({ q }) => ({ assets: [{ title: q }] }),
+    thumbnail: async () => "",
     detail: async (id) => ({ id, kind: "video", title: "样片" }),
   };
   class LoginWindow extends EventEmitter {
@@ -118,6 +119,7 @@ function setup() {
       return { sessionUser: state.probe, list: state.list, detail: state.detail, logout: state.logout };
     },
     download: (options) => state.download(options),
+    thumbnail: (options) => state.thumbnail(options),
   });
   const invoke = (name, ...args) => handlers.get("canvas:" + name)(event, ...args);
   const ok = async (name, ...args) => {
@@ -154,6 +156,8 @@ async function testBoundaries(ctx) {
   await fails(invoke("save", { siteUrl, apiUrl, cookie: "private" }), "INVALID");
   await fails(invoke("save", { siteUrl, apiUrl: "file:///tmp" }), "INVALID");
   await fails(invoke("list", { ...query, url: siteUrl }), "INVALID");
+  await fails(invoke("list", { ...query, requesterKey: "../other" }), "INVALID");
+  await fails(invoke("cancel", { requesterKey: "../other" }), "INVALID");
   await fails(invoke("download", { id: "a", filePath: "user.txt" }), "INVALID");
   await fails(invoke("detail", "../other"), "INVALID");
   await fails(invoke("openCache", "custom"), "INVALID");
@@ -289,6 +293,7 @@ async function testSwitch(ctx) {
   assert.equal(options.cacheDir, cacheDir);
   assert.equal(options.session, isolated);
   assert.equal(options.apiUrl, apiUrl);
+  assert.equal(options.ownerId, first.id);
   await fails(invoke("download", "duplicate"), "BUSY");
   options.onProgress({ received: 1, total: 2 });
   assert.deepEqual(notifications.at(-1), ["canvas:progress", { id: "sample", received: 1, total: 2 }]);
@@ -311,6 +316,77 @@ async function testSwitch(ctx) {
   await Promise.all([check, duplicateCheck, list, detail, downloading].map((request) => fails(request, "CANCELLED")));
   assert.equal(config().userId, second.id);
   state.detail = originalDetail;
+}
+
+async function testConcurrentImageAndVideoLists(ctx) {
+  const { invoke, state } = ctx;
+  const imageList = deferred();
+  const videoList = deferred();
+  const signals = [];
+  state.list = (query, { signal }) => {
+    signals.push(signal);
+    return query.kind === "image" ? imageList.promise : videoList.promise;
+  };
+
+  const images = invoke("list", { ...query, kind: "image" });
+  const videos = invoke("list", { ...query, kind: "video" });
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((signal) => !signal.aborted));
+
+  imageList.resolve({ assets: [{ id: "image-1" }] });
+  videoList.resolve({ assets: [{ id: "video-1" }] });
+  const [imageResult, videoResult] = await Promise.all([images, videos]);
+  assert.deepEqual(imageResult.data.assets, [{ id: "image-1" }]);
+  assert.deepEqual(videoResult.data.assets, [{ id: "video-1" }]);
+  state.list = async ({ q }) => ({ assets: [{ title: q }] });
+}
+
+async function testRequestScopes(ctx) {
+  const { invoke, ok, state } = ctx;
+  const galleryList = deferred();
+  const pickerList = deferred();
+  const signals = [];
+  state.list = (args, { signal }) => {
+    signals.push({ query: args.q, signal });
+    const response = args.q === "gallery" ? galleryList.promise : pickerList.promise;
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(canvasError("CANCELLED")), { once: true });
+      response.then(resolve, reject);
+    });
+  };
+
+  const galleryRequest = invoke("list", { ...query, q: "gallery", requesterKey: "gallery-data" });
+  const pickerRequest = invoke("list", { ...query, q: "picker", requesterKey: "asset-picker" });
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every(({ signal }) => !signal.aborted), "不同调用方的同类型列表应并行读取");
+
+  await ok("cancel", { requesterKey: "gallery-data" });
+  assert.ok(signals[0].signal.aborted);
+  assert.ok(!signals[1].signal.aborted, "图库取消不应中断导入选择器请求");
+  pickerList.resolve({ assets: [{ title: "picker" }] });
+  assert.deepEqual((await pickerRequest).data.assets, [{ title: "picker" }]);
+  await fails(galleryRequest, "CANCELLED");
+  state.list = async ({ q }) => ({ assets: [{ title: q }] });
+}
+
+async function testListThumbnails(ctx) {
+  const { invoke, state, ok } = ctx;
+  const readyImage = { id: "image-1", kind: "image", resourceId: "image-resource", status: "ready" };
+  const readyVideo = { id: "video-1", kind: "video", resourceId: "video-resource", status: "ready" };
+  const pendingImage = { id: "image-2", kind: "image", resourceId: "pending-resource", status: "pending" };
+  state.list = async () => ({ assets: [readyImage, readyVideo, pendingImage], page: 1, total: 3 });
+  state.thumbnail = async ({ asset }) => {
+    if (asset.id === "video-1") throw canvasError("NETWORK");
+    return "data:image/jpeg;base64,/9j/2Q==";
+  };
+
+  const result = await ok("list", { kind: "image", page: 1, pageSize: 3, q: "" });
+  assert.equal(result.assets[0].thumbnailDataUrl, "data:image/jpeg;base64,/9j/2Q==");
+  assert.equal(result.assets[1].thumbnailError, true);
+  assert.equal(result.assets[2].thumbnailDataUrl, undefined, "未就绪素材不应请求缩略图");
+  assert.equal(result.assets[2].thumbnailError, undefined);
+  state.list = async ({ q }) => ({ assets: [{ title: q }] });
+  state.thumbnail = async () => "";
 }
 
 async function testLogoutAndShutdown(ctx) {
@@ -362,6 +438,9 @@ async function run() {
   const ctx = setup();
   await testBoundaries(ctx);
   await testLogin(ctx);
+  await testConcurrentImageAndVideoLists(ctx);
+  await testRequestScopes(ctx);
+  await testListThumbnails(ctx);
   await testSwitch(ctx);
   await testLogoutAndShutdown(ctx);
   console.log("test-canvas-ipc: 登录、切号、取消、退出与 IPC 边界通过");

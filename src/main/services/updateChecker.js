@@ -11,7 +11,7 @@ import { app as electronApp } from "electron";
 import downloadFile from "./downloadFile";
 import { pickReleaseInstaller } from "./pickReleaseInstaller";
 
-// 获取托管在 Gitee 的 pubtw 仓库 Release 信息。
+// 获取托管在 Gitee 的 MatrixMedia 自有仓库 Release 信息。
 // 公开仓库可匿名调用 API，无需 access_token，避免把可写 token 打进开源客户端。
 function requestGiteeJson(path, fallback) {
   return new Promise((resolve) => {
@@ -69,7 +69,7 @@ async function getLatestRelease() {
     return _releaseCache;
   }
   const latest = await requestGiteeJson(
-    "/api/v5/repos/gzlingyi_0/pubtw/releases/latest",
+    "/api/v5/repos/Mywangkx/shuomi-matrixmedia/releases/latest",
     null
   );
   if (latest && latest.id) {
@@ -79,7 +79,7 @@ async function getLatestRelease() {
   }
 
   const list = await requestGiteeJson(
-    "/api/v5/repos/gzlingyi_0/pubtw/releases?page=1&per_page=20&direction=desc",
+    "/api/v5/repos/Mywangkx/shuomi-matrixmedia/releases?page=1&per_page=20&direction=desc",
     []
   );
   const result = Array.isArray(list) && list.length > 0 ? list[0] : null;

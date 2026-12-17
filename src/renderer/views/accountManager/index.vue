@@ -1,167 +1,218 @@
 <template>
-  <div class="page-shell account-manager-page">
-    <div class="page-header account-header">
-      <div class="account-header-main">
-        <h1 class="page-title">媒体平台管理</h1>
-        <p class="page-desc">管理账号的平台登录、发布默认项与代理配置</p>
+  <!-- 页面改造标签：媒体平台管理 · 方案A · 2026-12-17 -->
+  <div
+    class="page-shell account-manager-page"
+    data-page-redesign="媒体平台管理-方案A-20261217"
+  >
+    <div class="account-page-header">
+      <div class="account-identity">
+        <div class="account-avatar" aria-hidden="true">
+          <i class="el-icon-s-platform"></i>
+        </div>
+        <div class="account-identity-copy">
+          <div class="account-page-kicker">媒体平台管理</div>
+          <h1 class="account-page-title">{{ accountDisplayName || title }}</h1>
+          <div class="account-meta">
+            <span class="account-meta-item platform-meta">
+              <i class="el-icon-s-platform" aria-hidden="true"></i>
+              {{ title }}
+            </span>
+            <span class="account-meta-item">
+              <i class="el-icon-folder" aria-hidden="true"></i>
+              {{ groupName }}
+            </span>
+          </div>
+        </div>
       </div>
       <div class="account-header-actions">
-        <el-tag type="info" size="medium" class="group-tag">
-          分组：{{ groupName }}
-        </el-tag>
-        <el-tag v-if="accountDisplayName && accountDisplayName !== groupName" size="medium">
-          账号：{{ accountDisplayName }}
-        </el-tag>
-        <el-tag size="medium">平台：{{ title }}</el-tag>
-        <el-button type="primary" :loading="opening" :disabled="openingChrome" @click="openLoginWindow">
+        <el-button
+          type="primary"
+          icon="el-icon-monitor"
+          :loading="opening"
+          :disabled="openingChrome"
+          @click="openLoginWindow"
+        >
           打开登录窗口
         </el-button>
-        <el-button v-if="title === '视频号'" :loading="openingChrome" :disabled="opening" @click="openSphChromeLogin">
+        <el-button
+          v-if="title === '视频号'"
+          icon="el-icon-connection"
+          :loading="openingChrome"
+          :disabled="opening"
+          @click="openSphChromeLogin"
+        >
           使用 Chrome 登录
         </el-button>
-        <el-button type="danger" plain @click="deleteData">删除账号</el-button>
+        <el-dropdown trigger="click" @command="handleAccountMenuCommand">
+          <el-button class="account-more-button" aria-label="更多账号操作">
+            更多<i class="el-icon-arrow-down el-icon--right" aria-hidden="true"></i>
+          </el-button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="delete">
+              <i class="el-icon-delete"></i>
+              删除账号
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </el-dropdown>
       </div>
     </div>
 
-    <CanvasAssetGallery requester-key="gallery-account-manager" />
+    <el-tabs v-model="activeTab" class="account-tabs">
+      <el-tab-pane label="素材库" name="assets">
+        <CanvasAssetGallery requester-key="gallery-account-manager" />
+      </el-tab-pane>
 
-    <el-card class="section-card" shadow="never">
-      <div slot="header" class="card-header">
-        <span>账号登录</span>
-        <el-tag size="mini" type="success">独立窗口</el-tag>
-      </div>
-      <p class="section-muted">
-        登录页：<code>{{ ptConfig[title] && ptConfig[title].index }}</code>
-      </p>
-      <p v-if="title === '视频号'" class="section-muted">
-        若内置窗口扫码后提示「没有可登录的视频号」，可尝试「使用 Chrome 登录」。鉴权通过后会自动同步到该账号；无需重复添加账号。
-      </p>
-    </el-card>
+      <el-tab-pane label="账号设置" name="settings">
+        <div class="account-settings-grid">
+          <el-card class="section-card login-card" shadow="never">
+            <div slot="header" class="card-header">
+              <span>登录信息</span>
+              <el-tag size="mini" type="success">独立窗口</el-tag>
+            </div>
+            <div class="login-url-label">平台登录页面</div>
+            <code class="login-url">{{ ptConfig[title] && ptConfig[title].index }}</code>
+            <p v-if="title === '视频号'" class="section-muted login-hint">
+              若内置窗口扫码后提示「没有可登录的视频号」，可使用页头的 Chrome 登录。鉴权通过后会自动同步到该账号，无需重复添加账号。
+            </p>
+          </el-card>
 
-    <el-card class="section-card" shadow="never">
-      <div slot="header" class="card-header">
-        <span>发布设置</span>
-        <el-tag v-if="isXhsPlatform && useRealBrowser" size="mini" type="success"
-          >真实浏览器</el-tag
-        >
-        <el-tag v-else-if="defaultPublishToDraft" size="mini" type="warning"
-          >默认草稿</el-tag
-        >
-      </div>
-      <!-- 小红书平台：使用真实浏览器开关 -->
-      <template v-if="isXhsPlatform">
-        <p class="section-tip">
-          开启后将使用本机安装的 Chrome 浏览器代替内置窗口进行发布，从根源上避免小红书 AI 自动化检测。
-        </p>
-        <el-form label-width="120px" class="form-block">
-          <el-form-item label="使用真实浏览器">
-            <el-switch
-              v-model="useRealBrowser"
-              active-text="开启"
-              inactive-text="关闭"
-              @change="onUseRealBrowserChange"
-            />
-          </el-form-item>
-
-          <!-- Chrome 浏览器配置（开启真实浏览器后显示） -->
-          <template v-if="useRealBrowser">
-            <el-form-item label="选择浏览器">
-              <div class="chrome-path-row">
-                <div v-if="chromeDisplayName" class="chrome-selected-app">
-                  <span class="chrome-app-name">{{ chromeDisplayName }}</span>
-                  <el-button size="mini" type="text" @click="browseChromePath">更换</el-button>
-                </div>
-                <el-button v-else size="small" icon="el-icon-folder-opened" @click="browseChromePath">
-                  选择 Chrome 浏览器
-                </el-button>
-                <el-button size="small" type="info" plain @click="autoDetectChrome">自动检测</el-button>
-                <el-button
-                  v-if="chromePath"
-                  size="small"
-                  type="success"
-                  plain
-                  :loading="testingChrome"
-                  @click="testChromeConnection"
-                >
-                  测试连接
-                </el-button>
-              </div>
-              <div v-if="chromeTestResult" class="chrome-test-row">
-                <span class="chrome-test-result" :class="chromeTestResult.ok ? 'test-ok' : 'test-fail'">
-                  {{ chromeTestResult.ok ? '✅ 连接成功 ' + (chromeTestResult.version || '') : '❌ ' + chromeTestResult.error }}
-                </span>
-              </div>
-              <p v-if="chromePath" class="chrome-path-detail">{{ chromePath }}</p>
-            </el-form-item>
-            <el-form-item>
-              <p class="section-tip" style="margin: 0; font-size: 12px; color: #909399;">
-                点击「自动检测」自动查找本机浏览器，或手动「选择」应用程序。配置后建议「测试连接」确认可用。
+          <el-card class="section-card publish-card" shadow="never">
+            <div slot="header" class="card-header">
+              <span>发布设置</span>
+              <el-tag v-if="isXhsPlatform && useRealBrowser" size="mini" type="success"
+                >真实浏览器</el-tag
+              >
+              <el-tag v-else-if="defaultPublishToDraft" size="mini" type="warning"
+                >默认草稿</el-tag
+              >
+            </div>
+            <!-- 小红书平台：使用真实浏览器开关 -->
+            <template v-if="isXhsPlatform">
+              <p class="section-tip">
+                开启后将使用本机安装的 Chrome 浏览器代替内置窗口进行发布，从根源上避免小红书 AI 自动化检测。
               </p>
-            </el-form-item>
-          </template>
+              <el-form label-width="120px" class="form-block">
+                <el-form-item label="使用真实浏览器">
+                  <el-switch
+                    v-model="useRealBrowser"
+                    active-text="开启"
+                    inactive-text="关闭"
+                    @change="onUseRealBrowserChange"
+                  />
+                </el-form-item>
 
-          <el-form-item>
-            <el-button
-              type="primary"
-              :loading="savingPublishSettings"
-              @click="savePublishSettings"
-            >
-              保存发布设置
-            </el-button>
-          </el-form-item>
-        </el-form>
-      </template>
-      <!-- 其他平台：默认发布到草稿 -->
-      <template v-else>
-        <p class="section-tip">开启后，该账号在视频发布时会优先保存到草稿。</p>
-        <el-form label-width="120px" class="form-block">
-          <el-form-item label="默认发布到草稿">
-            <el-switch
-              v-model="defaultPublishToDraft"
-              active-text="开启"
-              inactive-text="关闭"
-            />
-          </el-form-item>
-          <el-form-item>
-            <el-button
-              type="primary"
-              :loading="savingPublishSettings"
-              @click="savePublishSettings"
-            >
-              保存发布设置
-            </el-button>
-          </el-form-item>
-        </el-form>
-      </template>
-    </el-card>
+                <!-- Chrome 浏览器配置（开启真实浏览器后显示） -->
+                <template v-if="useRealBrowser">
+                  <el-form-item label="选择浏览器">
+                    <div class="chrome-path-row">
+                      <div v-if="chromeDisplayName" class="chrome-selected-app">
+                        <span class="chrome-app-name">{{ chromeDisplayName }}</span>
+                        <el-button size="mini" type="text" @click="browseChromePath">更换</el-button>
+                      </div>
+                      <el-button v-else size="small" icon="el-icon-folder-opened" @click="browseChromePath">
+                        选择 Chrome 浏览器
+                      </el-button>
+                      <el-button size="small" type="info" plain @click="autoDetectChrome">自动检测</el-button>
+                      <el-button
+                        v-if="chromePath"
+                        size="small"
+                        type="success"
+                        plain
+                        :loading="testingChrome"
+                        @click="testChromeConnection"
+                      >
+                        测试连接
+                      </el-button>
+                    </div>
+                    <div v-if="chromeTestResult" class="chrome-test-row">
+                      <span class="chrome-test-result" :class="chromeTestResult.ok ? 'test-ok' : 'test-fail'">
+                        {{ chromeTestResult.ok ? '✅ 连接成功 ' + (chromeTestResult.version || '') : '❌ ' + chromeTestResult.error }}
+                      </span>
+                    </div>
+                    <p v-if="chromePath" class="chrome-path-detail">{{ chromePath }}</p>
+                  </el-form-item>
+                  <el-form-item>
+                    <p class="section-help">
+                      点击「自动检测」自动查找本机浏览器，或手动「选择」应用程序。配置后可测试连接。
+                    </p>
+                  </el-form-item>
+                </template>
 
-    <el-card class="section-card" shadow="never">
-      <div slot="header" class="card-header">
-        <span>发布代理</span>
-        <span v-if="proxyDisplay" class="card-sub">{{ proxyDisplay }}</span>
-      </div>
-      <p class="section-tip">
-        为该账号配置独立代理后，登录窗口与视频发布都使用第一个启用代理。支持
-        <code>http://host:port</code>、<code>http://user:pass@host:port</code>、
-        <code>socks5://host:port</code>、<code>socks5://user:pass@host:port</code>
-        （带认证的代理会自动走本地代理桥）等格式；也支持直接粘贴
-        <b>悟空代理</b>复制的「IP|端口|账号|密码」格式（如
-        <code>183.131.35.19|21203|f9hm4uc1|yk0yi9k</code>），保存时自动转换。
-      </p>
-      <p class="section-tip">
-        还没有代理？账号发布需要独立稳定的出口 IP，推荐使用
-        <el-link
-          type="primary"
-          :underline="false"
-          href="https://www.wukongdaili.com/register?code=W2DGT7"
-          target="_blank"
-        >
-          悟空代理（注册直达）
-        </el-link>
-        ，注册后在「隧道代理」里复制 IP|端口|账号|密码，直接粘贴到下方代理列表即可。
-      </p>
-      <el-form label-width="88px" class="form-block proxy-form">
-        <el-form-item label="代理列表">
+                <el-form-item>
+                  <el-button
+                    type="primary"
+                    :loading="savingPublishSettings"
+                    @click="savePublishSettings"
+                  >
+                    保存发布设置
+                  </el-button>
+                </el-form-item>
+              </el-form>
+            </template>
+            <!-- 其他平台：默认发布到草稿 -->
+            <template v-else>
+              <p class="section-tip">开启后，该账号在视频发布时会优先保存到草稿。</p>
+              <el-form label-width="120px" class="form-block">
+                <el-form-item label="默认发布到草稿">
+                  <el-switch
+                    v-model="defaultPublishToDraft"
+                    active-text="开启"
+                    inactive-text="关闭"
+                  />
+                </el-form-item>
+                <el-form-item>
+                  <el-button
+                    type="primary"
+                    :loading="savingPublishSettings"
+                    @click="savePublishSettings"
+                  >
+                    保存发布设置
+                  </el-button>
+                </el-form-item>
+              </el-form>
+            </template>
+          </el-card>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="代理配置" name="proxy">
+        <el-card class="section-card proxy-card" shadow="never">
+          <div slot="header" class="card-header">
+            <span>发布代理</span>
+            <span v-if="proxyDisplay" class="card-sub proxy-display">{{ proxyDisplay }}</span>
+          </div>
+          <p class="section-tip proxy-summary">
+            已启用的第一个代理将用于此账号的登录窗口与视频发布。
+          </p>
+          <details class="proxy-help">
+            <summary>代理格式与配置说明</summary>
+            <div class="proxy-help-content">
+              <p>
+                支持 <code>http://host:port</code>、<code>http://user:pass@host:port</code>、
+                <code>socks5://host:port</code>、<code>socks5://user:pass@host:port</code>。
+                带认证的代理会自动走本地代理桥。
+              </p>
+              <p>
+                也支持直接粘贴<b>悟空代理</b>的「IP|端口|账号|密码」格式，保存时自动转换。还没有代理时，可在
+                <el-link
+                  type="primary"
+                  :underline="false"
+                  href="https://www.wukongdaili.com/register?code=W2DGT7"
+                  target="_blank"
+                >
+                  悟空代理
+                </el-link>
+                的「隧道代理」中复制配置。
+              </p>
+            </div>
+          </details>
+
+          <div class="proxy-list-heading">
+            <span>代理列表</span>
+            <el-button type="primary" plain size="small" icon="el-icon-plus" @click="addProxy">
+              添加代理配置
+            </el-button>
+          </div>
           <div v-if="proxyList.length" class="proxy-list">
             <div
               v-for="(item, index) in proxyList"
@@ -176,33 +227,34 @@
               <el-input
                 v-model="item.url"
                 class="proxy-input"
-                placeholder="例如 http://user:pass@127.0.0.1:7890，或直接粘贴悟空代理的 183.131.35.19|21203|f9hm4uc1|yk0yi9k"
+                placeholder="输入代理地址或 IP|端口|账号|密码"
                 clearable
               />
               <el-button
                 type="text"
                 class="proxy-remove"
+                icon="el-icon-delete"
                 @click="removeProxy(index)"
               >
                 删除
               </el-button>
             </div>
           </div>
-          <el-button type="primary" plain size="small" @click="addProxy">
-            添加代理配置
-          </el-button>
-        </el-form-item>
-        <el-form-item>
-          <el-button
-            type="primary"
-            :loading="savingProxy"
-            @click="saveProxyConfig"
-          >
-            保存代理配置
-          </el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
+          <div v-else class="proxy-empty">
+            尚未添加代理配置
+          </div>
+          <div class="proxy-footer">
+            <el-button
+              type="primary"
+              :loading="savingProxy"
+              @click="saveProxyConfig"
+            >
+              保存代理配置
+            </el-button>
+          </div>
+        </el-card>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
@@ -234,6 +286,7 @@ export default {
   data() {
     return {
       ptConfig,
+      activeTab: "assets",
       partition: "persist:",
       title: "",
       urldata: {},
@@ -271,20 +324,11 @@ export default {
 
   mounted() {
     this.syncRouteMeta(this.$route);
-    const path = this.$route.path;
-    this._autoOpenTimer = setTimeout(() => {
-      if (this.$route.path === path && this.$route.meta.id === this.urldata.id) {
-        this.openLoginWindow();
-      }
-    }, 300);
-  },
-  deactivated() {
-    clearTimeout(this._autoOpenTimer);
-  },
-  beforeDestroy() {
-    if (this._autoOpenTimer) clearTimeout(this._autoOpenTimer);
   },
   methods: {
+    handleAccountMenuCommand(command) {
+      if (command === "delete") this.deleteData();
+    },
     syncRouteMeta(route) {
       this.urldata = route.meta;
       // partition 按账号记录的 accountKey 拼装（老数据回退历史 phone 前缀）
@@ -528,7 +572,6 @@ export default {
     },
     async openSphChromeLogin() {
       if (this.opening || this.openingChrome || this.title !== "视频号") return;
-      if (this._autoOpenTimer) clearTimeout(this._autoOpenTimer);
       this.openingChrome = true;
       try {
         const result = await ipcRenderer.invoke("open-sph-chrome-login", {
@@ -544,7 +587,6 @@ export default {
     },
     async openLoginWindow() {
       if (this.opening || this.openingChrome) return;
-      clearTimeout(this._autoOpenTimer);
       if (!this.ptConfig[this.title]) {
         this.$message.error("未找到平台配置：" + this.title);
         return;
@@ -623,68 +665,345 @@ export default {
 </script>
 
 <style scoped lang="scss">
-.account-header {
+.account-page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+  gap: 24px;
+  margin-bottom: 22px;
+  padding: 18px 20px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 14px;
+  background: var(--card, #ffffff);
 }
 
-.account-header-main {
-  flex: 1;
-  min-width: 220px;
+.account-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.account-avatar {
+  display: flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 48px;
+  border-radius: 14px;
+  color: var(--acc, #409eff);
+  background: var(--acc-soft, #ecf5ff);
+  font-size: 22px;
+}
+
+.account-identity-copy {
+  min-width: 0;
+}
+
+.account-page-kicker {
+  margin-bottom: 3px;
+  color: var(--text-2, #909399);
+  font-size: 12px;
+}
+
+.account-page-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text, #303133);
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.account-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 280px;
+  overflow: hidden;
+  padding: 4px 9px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 999px;
+  color: var(--text-2, #606266);
+  background: var(--bg-soft, #f5f7fa);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platform-meta {
+  color: var(--acc, #409eff);
+  border-color: var(--acc-soft, #d9ecff);
+  background: var(--acc-soft, #ecf5ff);
 }
 
 .account-header-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
-.group-tag {
-  max-width: 240px;
+.account-more-button {
+  color: var(--text-2, #606266);
+  border-color: var(--line, #dcdfe6);
+  background: var(--card, #ffffff);
+}
+
+.account-tabs {
+  min-width: 0;
+
+  ::v-deep .el-tabs__header {
+    margin: 0 0 18px;
+    border-bottom: 1px solid var(--line, #e4e7ed);
+  }
+
+  ::v-deep .el-tabs__nav-wrap::after {
+    height: 1px;
+    background: var(--line, #e4e7ed);
+  }
+
+  ::v-deep .el-tabs__item {
+    height: 48px;
+    padding: 0 20px;
+    color: var(--text-2, #606266);
+    font-size: 14px;
+    line-height: 48px;
+  }
+
+  ::v-deep .el-tabs__item:hover,
+  ::v-deep .el-tabs__item.is-active {
+    color: var(--acc, #409eff);
+  }
+
+  ::v-deep .el-tabs__item.is-active {
+    font-weight: 600;
+  }
+
+  ::v-deep .el-tabs__active-bar {
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--acc, #409eff);
+  }
+
+  ::v-deep .el-tabs__content {
+    overflow: visible;
+  }
+
+  ::v-deep .canvas-asset-gallery {
+    margin-top: 0;
+  }
+}
+
+.account-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(0, 1.5fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.account-manager-page ::v-deep .section-card {
+  margin-bottom: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border-color: var(--line, #e4e7ed);
+  border-radius: 12px;
+  background: var(--card, #ffffff);
+}
+
+.account-manager-page ::v-deep .section-card .el-card__header {
+  padding: 14px 18px;
+  border-bottom-color: var(--line, #e4e7ed);
+  background: var(--bg-soft, #fafafa);
+}
+
+.account-manager-page ::v-deep .section-card .el-card__body {
+  padding: 18px;
+}
+
+.account-manager-page ::v-deep .card-header {
+  color: var(--text, #303133);
+  font-size: 14px;
 }
 
 .section-tip {
   margin: 0 0 12px;
+  color: var(--text-2, #606266);
   font-size: 13px;
-  color: #606266;
   line-height: 1.6;
 }
 
-.section-danger-tip {
-  margin: 0 0 12px;
-  font-size: 13px;
-  color: #f56c6c;
+.section-help {
+  margin: 0;
+  color: var(--text-2, #909399);
+  font-size: 12px;
   line-height: 1.6;
 }
 
 .section-muted {
   margin: 0;
-  color: #909399;
+  color: var(--text-2, #909399);
   font-size: 12px;
+  line-height: 1.6;
+}
+
+.login-url-label {
+  margin-bottom: 8px;
+  color: var(--text-2, #606266);
+  font-size: 12px;
+}
+
+.login-url {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 9px 11px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 8px;
+  color: var(--text, #303133);
+  background: var(--bg-soft, #f5f7fa);
+  font-size: 12px;
+}
+
+.login-hint {
+  margin-top: 12px;
 }
 
 .form-block {
   margin-top: 4px;
 }
 
+.chrome-path-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chrome-selected-app {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid var(--line, #e1f3d8);
+  border-radius: 8px;
+  background: var(--bg-soft, #f0f9eb);
+}
+
+.chrome-app-name {
+  color: var(--ok, #67c23a);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chrome-path-detail {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--text-2, #909399);
+  font-size: 11px;
+}
+
+.chrome-test-row {
+  margin-top: 8px;
+}
+
+.chrome-test-result {
+  font-size: 13px;
+}
+
+.chrome-test-result.test-ok {
+  color: var(--ok, #67c23a);
+}
+
+.chrome-test-result.test-fail {
+  color: var(--err, #f56c6c);
+}
+
+.proxy-display {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-summary {
+  margin-bottom: 14px;
+}
+
+.proxy-help {
+  margin-bottom: 22px;
+  padding: 11px 14px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 9px;
+  color: var(--text-2, #606266);
+  background: var(--bg-soft, #f5f7fa);
+  font-size: 13px;
+}
+
+.proxy-help summary {
+  cursor: pointer;
+  color: var(--text, #303133);
+  font-weight: 500;
+}
+
+.proxy-help-content {
+  padding-top: 10px;
+  line-height: 1.7;
+}
+
+.proxy-help-content p {
+  margin: 0 0 8px;
+}
+
+.proxy-help-content p:last-child {
+  margin-bottom: 0;
+}
+
+code {
+  overflow-wrap: anywhere;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--text, #303133);
+  background: var(--bg-soft, #f4f4f5);
+  font-size: 12px;
+}
+
+.proxy-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--text, #303133);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .proxy-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 10px;
 }
 
 .proxy-row {
   display: flex;
   align-items: center;
-  gap: 10px;
   flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 9px;
+  background: var(--card, #ffffff);
 }
 
 .proxy-input {
@@ -693,52 +1012,62 @@ export default {
 }
 
 .proxy-remove {
-  color: #f56c6c;
+  color: var(--err, #f56c6c);
 }
 
-code {
-  background: #f4f4f5;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 12px;
-}
-
-.chrome-path-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.chrome-selected-app {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 12px;
-  background: #f0f9eb;
-  border: 1px solid #e1f3d8;
-  border-radius: 4px;
-}
-.chrome-app-name {
-  font-weight: 500;
-  color: #67c23a;
-  font-size: 14px;
-}
-.chrome-path-detail {
-  margin: 6px 0 0;
-  font-size: 11px;
-  color: #c0c4cc;
-  word-break: break-all;
-}
-.chrome-test-row {
-  margin-top: 8px;
-}
-.chrome-test-result {
+.proxy-empty {
+  padding: 26px 16px;
+  border: 1px dashed var(--line, #dcdfe6);
+  border-radius: 9px;
+  color: var(--text-2, #909399);
+  background: var(--bg-soft, #fafafa);
   font-size: 13px;
+  text-align: center;
 }
-.chrome-test-result.test-ok {
-  color: #67c23a;
+
+.proxy-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
 }
-.chrome-test-result.test-fail {
-  color: #f56c6c;
+
+@media (max-width: 1100px) {
+  .account-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .account-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .account-header-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .account-meta-item {
+    max-width: 220px;
+  }
+
+  .account-tabs ::v-deep .el-tabs__item {
+    padding: 0 14px;
+  }
+
+  .account-manager-page ::v-deep .section-card .el-card__body {
+    padding: 15px;
+  }
+
+  .proxy-row {
+    align-items: stretch;
+  }
+
+  .proxy-input {
+    min-width: min(100%, 220px);
+  }
 }
 </style>

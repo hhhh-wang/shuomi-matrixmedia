@@ -91,13 +91,16 @@ async function run() {
 
   const images = client.list({ kind: "image" });
   const states = ["ready", "pending", "failed", "deleted", "unsynced"];
+  const thumbnail = "data:image/png;base64,iVBORw0KGgo=";
   respond({ assets: states.map((status) => ({
     id: status, kind: "image", data: status === "unsynced"
       ? { storageKey: "blob:private", dataUrl: "blob:private" }
-      : { storageKey: "resource:r-1", resourceStatus: status },
+      : { storageKey: "resource:r-1", resourceStatus: status, dataUrl: status === "ready" ? thumbnail : "https://cdn.example.test/private" },
   })) });
   const result = await images;
   assert.deepEqual(result.assets.map((asset) => asset.status), states);
+  assert.equal(result.assets[0].thumbnailDataUrl, thumbnail, "小尺寸图片 data URL 可用于素材缩略图");
+  assert.equal(result.assets[1].thumbnailDataUrl, undefined, "外部 URL 不会暴露为预览地址");
   assert.doesNotMatch(JSON.stringify(result), /private/);
   const text = { kind: "text", id: "t1", data: { content: "# 标题\n\n正文" }, metadata: { textFormat: "markdown" } };
   const texts = client.list({ kind: "text" });
@@ -136,6 +139,14 @@ async function run() {
   const mismatch = client.access(resourceId, "original");
   respond({ items: [{ resourceId: "other", access }] });
   await assert.rejects(mismatch, { code: "INVALID" });
+  const thumbnailAccess = { resourceId, url: "https://cdn.example.test/r-1.thumb.jpg?signature=private", actualVariant: "thumbnail" };
+  const thumbnailRequest = client.thumbnail(resourceId);
+  const thumbnailResponse = respond({ items: [{ resourceId, access: thumbnailAccess }] });
+  assert.deepEqual(thumbnailResponse.body, [{ resourceId, purpose: "display", variant: "thumbnail" }]);
+  assert.equal((await thumbnailRequest).actualVariant, "thumbnail");
+  const originalFallback = client.thumbnail(resourceId);
+  respond({ items: [{ resourceId, access: { ...access, actualVariant: "original", fallbackReason: "thumbnail_not_needed" } }] });
+  assert.equal((await originalFallback).actualVariant, "original");
   for (const [reason, code, expected] of [
     ["resource_not_ready", 409, "NOT_READY"], ["forbidden", 403, "FORBIDDEN"],
     ["resource_origin_private", 503, "STORAGE_UNAVAILABLE"],

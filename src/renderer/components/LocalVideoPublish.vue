@@ -1225,7 +1225,7 @@ export default {
       thisShow: false,
       closeWindow: true,
       scheduledPublish: false,
-      preferNativeSchedule: false,
+      preferNativeSchedule: true,
       publishAt: "",
       republishContext: null,
       republishTextOtherName: "",
@@ -2517,7 +2517,7 @@ export default {
       this.thisShow = false;
       this.closeWindow = true;
       this.scheduledPublish = false;
-      this.preferNativeSchedule = false;
+      this.preferNativeSchedule = true;
       this.publishAt = "";
       this.republishContext = null;
       this.republishTextOtherName = "";

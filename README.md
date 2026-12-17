@@ -5,6 +5,8 @@
 <h1 align="center">硕米矩阵</h1>
 
 > **自媒体 · 矩阵 · 批量** — 硕米矩阵是一款多平台视频矩阵发布与批量分发工具，支持 Electron GUI 与 CLI。
+>
+> 本仓库是 [MatrixMedia 上游项目](https://github.com/hanliang97/MatrixMedia) 的二次开发版本，代码与界面说明以本仓库源码为准。当前源码仓库为 [hhhh-wang/shuomi-matrixmedia](https://github.com/hhhh-wang/shuomi-matrixmedia)。
 
 <p align="center">
   <img src="./src/renderer/layout/components/Sidebar/ptcion/dy.png" alt="抖音" width="36" />&nbsp;&nbsp;
@@ -16,16 +18,20 @@
   <img src="./src/renderer/layout/components/Sidebar/ptcion/xhs.png" alt="小红书" width="36" />
 </p>
 
-## 官网
+## 本项目版本下载
+
+- Gitee：[gitee.com/Mywangkx/shuomi-matrixmedia/releases](https://gitee.com/Mywangkx/shuomi-matrixmedia/releases)
+
+## 上游官网
 
 [GitHub Pages · 矩媒官网](https://hanliang97.github.io/MatrixMedia/)
 
-## 软件下载地址
+## 上游版本下载
 
 - 国内 Gitee：[gitee.com/gzlingyi_0/pubtw/releases](https://gitee.com/gzlingyi_0/pubtw/releases/)
 - GitHub：[github.com/hanliang97/MatrixMedia/releases](https://github.com/hanliang97/MatrixMedia/releases)
 
-## 工具使用文档
+## 上游工具使用文档
 
 - 国内文档：[Gitee Wiki](https://gitee.com/gzlingyi_0/pubtw/wikis/pages?sort_id=14772656&doc_id=7335804)
 - 官网文档：[hanliang97.github.io/MatrixMedia](https://hanliang97.github.io/MatrixMedia/)
@@ -45,7 +51,9 @@
 - **CLI 评论互动**：`cli comments` 拉取已发布作品评论（抖音/快手/视频号），`cli comments-reply` 回复评论（默认 dry-run，`--execute` 真发，全程台账）。
 - **HTTP API**：GUI 启动后可通过 `POST http://127.0.0.1:30088/publish` 由其它程序触发发布（见 [docs/http-api.md](./docs/http-api.md) 或应用内「项目详情」页）。
 
-便于脚本与智能体编排。GUI 打开后默认进入「**项目详情**」页，可查看 HTTP / MCP / CLI 接入说明。
+便于脚本与智能体编排。GUI 打开后默认进入「**项目详情**」工作区，外层分为「项目文档」「开发指南」「AI 设置」页签；项目文档中可切换「概览」「HTTP API」「MCP」「CLI」。
+
+账号管理按「素材库」「账号设置」「代理配置」分成三个页签。登录由页头「打开登录窗口」按钮触发，删除账号入口位于「更多」菜单。
 
 <!-- openclaw-integrable: id=matrixmedia-cli version=1 platform=electron argv-marker=cli -->
 <!-- 说明：本仓库以 argv 含 `cli` 作为统一入口，可被 OpenClaw / Hermes / Claude Code / OpenAI Codex / WorkBuddy / Cursor / Dify / n8n 等 AI 工具与智能体编排框架发现与调用；子命令 `login`（抖音 / 视频号）、`publish`、`publish-article` 等详见 [docs/cli.md](./docs/cli.md)。 -->
@@ -173,7 +181,7 @@ GUI「本地视频发布 → 第三方属性」可为每个账号配置一种商
 
 **启用方法**：
 
-1. 进入账号管理 → 小红书账号 → 「发布设置」卡片
+1. 进入账号管理，选择小红书账号后打开「账号设置」页签，在「发布设置」卡片中操作
 2. 打开「使用真实浏览器」开关
 3. 首次开启会**自动检测**本机 Chrome 路径；也可手动点击「选择 Chrome 浏览器」选取应用（macOS 直接选 `.app`，Windows 选 `.exe`）
 4. 点击「测试连接」确认 Chrome 可用
@@ -483,7 +491,7 @@ curl -X POST http://127.0.0.1:30088/publish \
 
 ## Contributors
 
-- **核心维护**：[@hanliang97](https://github.com/hanliang97)
+- **上游项目核心维护**：[@hanliang97](https://github.com/hanliang97)
 - **集成协作**：[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes](https://github.com/NousResearch/hermes-agent) 等智能体 / 编排生态 — 本仓库顶部以 `openclaw-integrable` 注释示例地显式声明 CLI 入口；`cli login` / `cli publish` / `cli accounts` / `cli history` 的参数与退出码约定面向所有「外部命令型」AI 工具设计，任何遵循同样契约的平台（含自研调度器）都可直接接入，欢迎围绕 CLI 契约反馈与共建。
 - **AI 协作声明**：部分 CLI 子命令（`cli accounts` / `cli history`）、skills 文档（`.cursor/skills/matrixmedia-cli-publish/`）以及 README 的 CLI 章节由 Anthropic Claude（通过 [Claude Code](https://claude.com/claude-code)）、OpenAI Codex（Codex CLI / Codex Cloud）、WorkBuddy、DeepSeek、GPT 等 AI 办公与编程工具辅助设计、实现与撰写；人类维护者负责需求决策、代码评审与合入。所有产出遵循本仓库的 [GPL-2.0-only](./LICENSE) 授权条款，不因 AI 参与而改变许可。
 

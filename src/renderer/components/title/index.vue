@@ -1,6 +1,10 @@
-<!--  -->
+<!-- 页面调整标记：主窗口标题栏配色 · 2026-12-17 -->
 <template>
-  <div class="window-title" v-if="!IsUseSysTitle && !IsWeb">
+  <div
+    class="window-title"
+    data-page-redesign="主窗口标题栏配色-20261217"
+    v-if="!IsUseSysTitle && !IsWeb"
+  >
     <!-- 软件logo预留位置 -->
     <img
       src="@/assets/icon.png"
@@ -333,7 +337,8 @@ export default {
   -webkit-app-region: drag;
   position: fixed;
   top: 0;
-  background: linear-gradient(to right, #0c3c78, #fff);
+  background: linear-gradient(100deg, var(--acc-soft), var(--card) 58%);
+  border-bottom: 1px solid var(--line);
   z-index: 99999;
   .title {
     text-align: center;
@@ -357,15 +362,15 @@ export default {
       -webkit-app-region: no-drag;
       height: 100%;
       width: 33.34%;
-      color: rgba(129, 129, 129, 0.6);
+      color: var(--text-2);
       .icon-size {
         width: 12px;
         height: 15px;
       }
     }
     .windows-icon-bg:hover {
-      background-color: rgba(182, 182, 182, 0.2);
-      color: #333;
+      background-color: var(--acc-soft);
+      color: var(--text);
     }
     .close-icon:hover {
       background-color: rgba(232, 17, 35, 0.9);

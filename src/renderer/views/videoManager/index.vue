@@ -13,7 +13,8 @@
       </div>
       <div class="head-actions">
         <el-dropdown trigger="click" @command="handleCreateCommand">
-          <el-button type="primary" icon="el-icon-plus">
+          <el-button type="primary">
+            <img class="publish-content-logo" src="@/assets/publish-logo.png" alt="" />
             发布内容
             <i class="el-icon-arrow-down el-icon--right" />
           </el-button>
@@ -1538,6 +1539,15 @@ export default {
   flex-wrap: wrap;
   flex-shrink: 0;
   gap: 8px;
+}
+
+.publish-content-logo {
+  display: inline-block;
+  width: 30px;
+  height: 20px;
+  margin-right: 6px;
+  object-fit: contain;
+  vertical-align: -5px;
 }
 
 .shot-body {

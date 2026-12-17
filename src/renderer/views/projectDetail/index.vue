@@ -1,38 +1,32 @@
 <template>
-  <div class="page-shell project-detail">
-    <div class="page-header">
-      <h1 class="page-title">项目详情</h1>
-      <p class="page-desc">
-        硕米矩阵 v{{ appVersion }} —
-        多平台视频矩阵发布与批量分发工具（Electron + CLI + HTTP + MCP）
-      </p>
-    </div>
+  <!-- 页面改造标签：项目详情 · 方案A · 2026-12-17 -->
+  <div
+    class="page-shell project-detail"
+    data-page-redesign="项目详情-方案A-20261217"
+  >
+    <header class="project-page-header">
+      <div class="project-mark" aria-hidden="true">
+        <i class="el-icon-box"></i>
+      </div>
+      <div class="project-heading">
+        <div class="project-kicker">硕米矩阵 · v{{ appVersion }}</div>
+        <h1>项目详情</h1>
+        <p>多平台视频矩阵发布工具的使用文档、集成方式与开发指南</p>
+      </div>
+    </header>
 
-    <div class="tab-toggle">
-      <el-button
-        :type="activeTab === 'docs' ? 'primary' : 'info'"
-        @click="activeTab = 'docs'"
-        >📋 项目文档</el-button
-      >
-      <el-button
-        :type="activeTab === 'dev' ? 'danger' : 'info'"
-        @click="activeTab = 'dev'"
-        >🚀 快速开发新平台</el-button
-      >
-      <el-button
-        :type="activeTab === 'ai' ? 'success' : 'info'"
-        @click="activeTab = 'ai'"
-        >🤖 AI 设置</el-button
-      >
-    </div>
-
-    <!-- Tab: AI 设置（API Key 管理，供发布页 AI 生成标题/正文/标签使用） -->
-    <div v-if="activeTab === 'ai'">
-      <ai-settings-card />
-    </div>
-
-    <!-- Tab: 项目文档 -->
-    <div v-if="activeTab === 'docs'">
+    <el-tabs v-model="activeTab" class="project-tabs">
+      <el-tab-pane name="docs">
+        <span slot="label"><i class="el-icon-document"></i> 项目文档</span>
+        <div class="docs-intro">
+          <div>
+            <h2>项目文档</h2>
+            <p>查看项目概览、隐私设置及 GUI、HTTP API、MCP、CLI 的接入说明。</p>
+          </div>
+          <span class="docs-platform-count">{{ videoPlatforms.length }} 个视频平台</span>
+        </div>
+        <el-tabs v-model="docsTab" class="docs-tabs">
+          <el-tab-pane label="概览" name="overview">
       <el-card class="section-card" shadow="never">
         <div slot="header" class="card-header"><span>隐私设置</span></div>
         <p class="section-tip">
@@ -77,7 +71,9 @@
           </el-link>
         </p>
       </el-card>
+          </el-tab-pane>
 
+          <el-tab-pane label="HTTP API" name="http">
       <el-card class="section-card" shadow="never">
         <div slot="header" class="card-header">
           <span>HTTP API</span>
@@ -136,7 +132,9 @@
           <pre class="code-pre">{{ curlMultiPublishObjectExample }}</pre>
         </div>
       </el-card>
+          </el-tab-pane>
 
+          <el-tab-pane label="MCP" name="mcp">
       <el-card class="section-card" shadow="never">
         <div slot="header" class="card-header">
           <span>MCP 调用方式</span>
@@ -165,7 +163,9 @@
           stdio 环境，无法弹出扫码窗口。
         </p>
       </el-card>
+          </el-tab-pane>
 
+          <el-tab-pane label="CLI" name="cli">
       <el-card class="section-card" shadow="never">
         <div slot="header" class="card-header">
           <span>CLI 调用方式</span>
@@ -193,10 +193,12 @@ electron . cli &lt;子命令&gt; [选项]   # 开发环境</pre
           <el-table-column prop="desc" label="含义" />
         </el-table>
       </el-card>
-    </div>
-    <!-- /Tab: 项目文档 -->
+          </el-tab-pane>
+        </el-tabs>
+      </el-tab-pane>
 
-    <!-- Tab: 快速开发新平台 -->
+      <el-tab-pane name="dev">
+        <span slot="label"><i class="el-icon-s-tools"></i> 快速开发新平台</span>
     <div v-if="activeTab === 'dev'" class="dev-guide-content">
       <el-card class="section-card" shadow="never">
         <div slot="header" class="card-header">
@@ -354,7 +356,13 @@ export default {
         </div>
       </el-card>
     </div>
-    <!-- /Tab: 快速开发新平台 -->
+      </el-tab-pane>
+
+      <el-tab-pane name="ai">
+        <span slot="label"><i class="el-icon-magic-stick"></i> AI 设置</span>
+        <ai-settings-card v-if="activeTab === 'ai'" />
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
@@ -377,6 +385,7 @@ export default {
     return {
       appVersion: packageInfo.version,
       httpPort: 30088,
+      docsTab: "overview",
       telemetryEnabled: false,
       telemetryEnforced: false,
       telemetryBusy: false,
@@ -899,10 +908,174 @@ export default async function (page, data, window, event) {
 <style rel="stylesheet/scss" lang="scss" scoped>
 @import "@/styles/variables.scss";
 
+.project-page-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 14px;
+  background: var(--card, #ffffff);
+}
+
+.project-mark {
+  display: flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 48px;
+  border-radius: 14px;
+  color: var(--acc, #409eff);
+  background: var(--acc-soft, #ecf5ff);
+  font-size: 22px;
+}
+
+.project-heading {
+  min-width: 0;
+
+  h1 {
+    margin: 1px 0 3px;
+    color: var(--text, #303133);
+    font-size: 20px;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  p {
+    margin: 0;
+    color: var(--text-2, #606266);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}
+
+.project-kicker {
+  color: var(--text-2, #909399);
+  font-size: 12px;
+}
+
+.project-tabs {
+  min-width: 0;
+
+  ::v-deep .el-tabs__header {
+    margin: 0 0 18px;
+    border-bottom: 1px solid var(--line, #e4e7ed);
+  }
+
+  ::v-deep .el-tabs__nav-wrap::after {
+    height: 1px;
+    background: var(--line, #e4e7ed);
+  }
+
+  ::v-deep .el-tabs__item {
+    height: 48px;
+    padding: 0 19px;
+    color: var(--text-2, #606266);
+    line-height: 48px;
+  }
+
+  ::v-deep .el-tabs__item:hover,
+  ::v-deep .el-tabs__item.is-active {
+    color: var(--acc, #409eff);
+  }
+
+  ::v-deep .el-tabs__item.is-active {
+    font-weight: 600;
+  }
+
+  ::v-deep .el-tabs__active-bar {
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--acc, #409eff);
+  }
+
+  ::v-deep .el-tabs__content {
+    overflow: visible;
+  }
+}
+
+.docs-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 auto 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--line, #e4e7ed);
+  border-radius: 12px;
+  background: var(--card, #ffffff);
+
+  h2 {
+    margin: 0 0 4px;
+    color: var(--text, #303133);
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  p {
+    margin: 0;
+    color: var(--text-2, #606266);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}
+
+.docs-platform-count {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-radius: 999px;
+  color: var(--acc, #409eff);
+  background: var(--acc-soft, #ecf5ff);
+  font-size: 12px;
+}
+
+.docs-tabs {
+  min-width: 0;
+  padding: 0 2px;
+
+  ::v-deep .el-tabs__header {
+    margin: 0 0 16px;
+  }
+
+  ::v-deep .el-tabs__item {
+    height: 42px;
+    line-height: 42px;
+  }
+}
+
+.project-detail ::v-deep .section-card {
+  margin-bottom: 14px;
+  overflow: hidden;
+  border-color: var(--line, #e4e7ed);
+  border-radius: 12px;
+  background: var(--card, #ffffff);
+}
+
+.project-detail ::v-deep .section-card:last-child {
+  margin-bottom: 0;
+}
+
+.project-detail ::v-deep .section-card .el-card__header {
+  padding: 14px 18px;
+  border-bottom-color: var(--line, #e4e7ed);
+  background: var(--bg-soft, #fafafa);
+}
+
+.project-detail ::v-deep .section-card .el-card__body {
+  padding: 18px;
+}
+
+.project-detail ::v-deep .card-header {
+  color: var(--text, #303133);
+  font-size: 14px;
+}
+
 .overview-list {
   margin: 0;
   padding-left: 20px;
-  color: #606266;
+  color: var(--text, #606266);
   line-height: 1.8;
   font-size: 14px;
 }
@@ -910,14 +1083,14 @@ export default async function (page, data, window, event) {
 .section-tip {
   margin: 0 0 12px;
   font-size: 13px;
-  color: #909399;
+  color: var(--text-2, #909399);
   line-height: 1.6;
 }
 
 .section-note {
   margin: 12px 0 0;
   font-size: 13px;
-  color: #e6a23c;
+  color: var(--warn, #e6a23c);
   line-height: 1.6;
 }
 
@@ -933,7 +1106,7 @@ export default async function (page, data, window, event) {
   margin-bottom: 6px;
   font-size: 13px;
   font-weight: 600;
-  color: #606266;
+  color: var(--text, #606266);
 }
 
 .platform-table-label {
@@ -943,44 +1116,62 @@ export default async function (page, data, window, event) {
 .code-pre {
   margin: 0;
   padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
   background-color: #1e1e1e;
   color: #d4d4d4;
-  border-radius: 4px;
   font-size: 12px;
   line-height: 1.6;
-  overflow-x: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
+  white-space: pre;
 }
 
 code {
-  padding: 2px 6px;
-  background-color: #f0f2f5;
-  border-radius: 3px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background-color: var(--bg-soft, #f0f2f5);
   font-size: 12px;
-  color: #c7254e;
+  color: var(--acc, #c7254e);
 }
 
-.tab-toggle {
-  margin-bottom: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-
-  .el-button + .el-button {
-    margin-left: 0;
-  }
+.dev-guide-content {
+  max-width: 1240px;
 }
 
 .dev-section {
-  margin-bottom: 24px;
+  margin-bottom: 26px;
 
   h3 {
     margin: 0 0 10px;
     font-size: 16px;
-    color: #303133;
-    border-left: 4px solid #f56c6c;
-    padding-left: 10px;
+    color: var(--text, #303133);
+    border-left: 3px solid var(--acc, #409eff);
+    padding: 2px 0 2px 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .project-page-header {
+    align-items: flex-start;
+    padding: 16px;
+  }
+
+  .docs-intro {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 14px;
+  }
+
+  .project-tabs ::v-deep .el-tabs__item {
+    padding: 0 12px;
+  }
+
+  .docs-tabs ::v-deep .el-tabs__item {
+    padding: 0 12px;
+  }
+
+  .project-detail ::v-deep .section-card .el-card__body {
+    padding: 14px;
   }
 }
 </style>
