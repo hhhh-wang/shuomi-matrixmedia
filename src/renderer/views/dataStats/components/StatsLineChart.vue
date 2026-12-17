@@ -1,6 +1,6 @@
 <template>
   <div ref="wrap" class="stats-line-chart">
-    <div class="chart-legend">
+    <div v-if="datasets.length > 1" class="chart-legend">
       <span
         v-for="ds in datasets"
         :key="ds.key"
@@ -161,7 +161,10 @@ export default {
         out.push({ index: i, text: this.labels[i] });
       }
       const last = n - 1;
-      if (last % step !== 0) out.push({ index: last, text: this.labels[last] });
+      if (last % step !== 0) {
+        if (last - out[out.length - 1].index < step) out.pop();
+        out.push({ index: last, text: this.labels[last] });
+      }
       return out;
     },
     tooltipStyle() {
@@ -257,8 +260,6 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-@import "@/styles/variables.scss";
-
 .stats-line-chart {
   width: 100%;
 }
@@ -275,7 +276,7 @@ export default {
   display: inline-flex;
   align-items: center;
   font-size: 13px;
-  color: #606266;
+  color: var(--text-2);
   cursor: pointer;
 
   &.off {
@@ -299,19 +300,19 @@ export default {
 }
 
 ::v-deep .grid-line {
-  stroke: #ebeef5;
+  stroke: var(--line);
   stroke-width: 1;
 }
 
 ::v-deep .hover-line {
-  stroke: #c0c4cc;
+  stroke: var(--text-2);
   stroke-width: 1;
   stroke-dasharray: 4 3;
 }
 
 ::v-deep .axis-text {
   font-size: 11px;
-  fill: #909399;
+  fill: var(--text-2);
 }
 
 .chart-tooltip {
@@ -319,10 +320,10 @@ export default {
   top: 24px;
   min-width: 150px;
   padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.98);
-  border: 1px solid #ebeef5;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-pop);
   font-size: 12px;
   pointer-events: none;
   z-index: 10;
@@ -330,7 +331,7 @@ export default {
 
 .tip-title {
   font-weight: 600;
-  color: #303133;
+  color: var(--text);
   margin-bottom: 6px;
 }
 
@@ -338,7 +339,7 @@ export default {
   display: flex;
   align-items: center;
   line-height: 20px;
-  color: #606266;
+  color: var(--text-2);
 }
 
 .tip-name {
@@ -347,7 +348,7 @@ export default {
 
 .tip-value {
   font-weight: 600;
-  color: #303133;
+  color: var(--text);
   margin-left: 12px;
   font-variant-numeric: tabular-nums;
 }

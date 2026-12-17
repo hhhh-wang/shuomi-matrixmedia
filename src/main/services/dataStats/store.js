@@ -320,24 +320,29 @@ function bindLegacySnapshots(records) {
 /** 全账号按日聚合（所有账号总览页用）；accounts 附最新快照供平台分布/分组表使用 */
 function readOverview(partitions) {
   const merged = {};
+  const platformDaily = {};
   const selected = Array.isArray(partitions) ? new Set(partitions) : null;
   // GUI 只汇总当前账号。旧分组内无法确定归属的快照仍可由旧分组名称单独查询。
   const visible = listAccounts().filter((acc) => !selected || selected.has(acc.partition));
+  const addDaily = (target, daily) => {
+    for (const [date, snap] of Object.entries(daily)) {
+      if (!target[date]) target[date] = {};
+      for (const k of METRIC_KEYS) {
+        if (snap[k] == null) continue;
+        target[date][k] = (target[date][k] || 0) + (Number(snap[k]) || 0);
+      }
+    }
+  };
   const accounts = visible.map((acc) => {
     const daily = readDaily(acc.partition ? acc : acc.group, acc.platform);
     const dates = Object.keys(daily).sort();
     const latest = dates.length ? daily[dates[dates.length - 1]] : null;
-    for (const [date, snap] of Object.entries(daily)) {
-      if (!merged[date]) {
-        merged[date] = { fans: 0, plays: 0, likes: 0, comments: 0, favorites: 0, shares: 0 };
-      }
-      for (const k of METRIC_KEYS) {
-        merged[date][k] += Number(snap[k]) || 0;
-      }
-    }
+    if (!platformDaily[acc.platform]) platformDaily[acc.platform] = {};
+    addDaily(merged, daily);
+    addDaily(platformDaily[acc.platform], daily);
     return { ...acc, latest };
   });
-  return { daily: merged, accounts };
+  return { daily: merged, platformDaily, accounts };
 }
 
 module.exports = {

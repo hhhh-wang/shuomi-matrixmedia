@@ -92,7 +92,11 @@ const overview = store.readOverview();
 assert.strictEqual(overview.daily[today].fans, 101 + 50, "总览应按账号求和");
 assert.strictEqual(overview.daily[today].plays, 500 + 100);
 assert(overview.accounts.length === 2, "accounts 列表应为 2 个账号");
-assert(overview.accounts[0].latest, "accounts 应带最新快照");
+const douyinOverview = overview.accounts.find((account) => account.platform === "抖音");
+assert(douyinOverview.latest, "accounts 应带最新快照");
+assert.strictEqual(douyinOverview.daily, undefined, "账号列表不应重复携带完整日明细");
+assert.strictEqual(overview.platformDaily["抖音"][today].fans, 101, "平台汇总应只含该平台账号");
+assert.strictEqual(overview.platformDaily["视频号"][today].fans, 50);
 console.log("✓ readOverview：全账号聚合正确");
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

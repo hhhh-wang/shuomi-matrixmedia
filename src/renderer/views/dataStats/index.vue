@@ -1,9 +1,14 @@
 <template>
-  <div class="data-stats-page">
-    <div class="page-head">
-      <h2 class="page-title">所有账号</h2>
+  <!-- 页面改造标签：账号数据 · 方案A · 2026-12-17 -->
+  <div class="data-stats-page" data-page-redesign="账号数据-方案A-20261217">
+    <header class="page-head">
+      <div class="page-head-main">
+        <div>
+          <h2 class="page-title">账号数据</h2>
+          <p class="page-subtitle">{{ scopeSummary }}</p>
+        </div>
+      </div>
       <div class="head-actions">
-        <span v-if="progressText" class="progress-text">{{ progressText }}</span>
         <el-button size="small" icon="el-icon-document" @click="openLogs">
           拉取记录
         </el-button>
@@ -17,35 +22,96 @@
           {{ syncing ? "同步中…" : "同步全部数据" }}
         </el-button>
       </div>
-      <collect-log-dialog :visible.sync="logVisible" :logs="logs" />
-    </div>
-    <stats-overview :rows="rows" />
-    <canvas-asset-gallery requester-key="gallery-data-stats" />
-    <div class="platform-card">
-      <div class="card-head">
-        <span class="card-title">平台数据分布</span>
-        <span class="card-tip">番茄视频、掘金不参与统计</span>
+    </header>
+
+    <div v-if="syncing" class="sync-progress" role="status" aria-live="polite">
+      <div class="sync-progress-head">
+        <span>{{ progressLabel }}</span>
+        <span>{{ progressPercent }}%</span>
       </div>
-      <platform-bar-chart v-if="platformRows.length" :rows="platformRows" />
-      <div v-else class="card-empty">暂无数据，点击右上角「同步全部数据」</div>
-    </div>
-    <div class="platform-card">
-      <div class="card-head">
-        <span class="card-title">分组统计</span>
-        <span class="card-tip">点击行进入对应账号统计页</span>
+      <div class="sync-progress-track">
+        <div class="sync-progress-fill" :style="{ width: progressPercent + '%' }" />
       </div>
-      <group-stats-table :accounts="accounts" />
     </div>
+
+    <el-tabs v-model="activeTab" class="page-tabs">
+      <el-tab-pane label="运营数据" name="stats">
+        <div class="scope-bar">
+          <div class="scope-controls">
+            <label class="scope-field">
+              <span>平台</span>
+              <el-select
+                v-model="platformFilter"
+                class="platform-select"
+                size="small"
+                clearable
+                placeholder="全部平台"
+              >
+                <el-option
+                  v-for="platform in platformOptions"
+                  :key="platform"
+                  :label="platform"
+                  :value="platform"
+                />
+              </el-select>
+            </label>
+            <label class="scope-field">
+              <span>范围</span>
+              <el-select v-model="days" class="range-select" size="small">
+                <el-option
+                  v-for="item in ranges"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+            </label>
+          </div>
+          <span class="scope-note">{{ scopeNote }}</span>
+        </div>
+
+        <stats-overview
+          :rows="rows"
+          :days="days"
+          :platform-rows="overviewPlatformRows"
+        />
+
+        <section class="account-panel">
+          <div class="panel-head">
+            <div>
+              <h3>账号明细</h3>
+              <p>{{ accountHint }}</p>
+            </div>
+          </div>
+          <group-stats-table
+            :accounts="allAccounts"
+            :platform-filter="platformFilter"
+          />
+        </section>
+      </el-tab-pane>
+
+      <el-tab-pane label="硕米TV素材" name="gallery">
+        <div v-if="activeTab === 'gallery'" class="gallery-pane">
+          <canvas-asset-gallery requester-key="gallery-data-stats" />
+        </div>
+      </el-tab-pane>
+    </el-tabs>
+
+    <collect-log-dialog :visible.sync="logVisible" :logs="logs" />
   </div>
 </template>
 
 <script>
 import StatsOverview from "./components/StatsOverview.vue";
-import PlatformBarChart from "./components/PlatformBarChart.vue";
 import GroupStatsTable from "./components/GroupStatsTable.vue";
 import CollectLogDialog from "./components/CollectLogDialog.vue";
 import CanvasAssetGallery from "../../components/canvas/CanvasAssetGallery.vue";
-import { dailyToRows } from "./statsUtils";
+import {
+  dailyToRows,
+  formatDateTime,
+  STATS_METRICS,
+  STATS_RANGES,
+} from "./statsUtils";
 import { accountDisplayLabel } from "../../../shared/accountIdentity.js";
 import {
   buildCollectAccounts,
@@ -57,59 +123,157 @@ import {
 
 export default {
   name: "DataStatsAll",
-  components: { StatsOverview, PlatformBarChart, GroupStatsTable, CollectLogDialog, CanvasAssetGallery },
+  components: {
+    StatsOverview,
+    GroupStatsTable,
+    CollectLogDialog,
+    CanvasAssetGallery,
+  },
   data() {
     return {
       overview: { daily: {}, accounts: [] },
+      activeTab: "stats",
+      platformFilter: "",
+      days: 30,
+      ranges: STATS_RANGES,
       syncing: false,
-      progressText: "",
+      syncProgress: null,
       logVisible: false,
       logs: [],
     };
   },
   computed: {
-    rows() {
-      return dailyToRows(this.overview.daily);
+    allAccounts() {
+      const configured = buildCollectAccounts();
+      const snapshots = this.overview.accounts || [];
+      if (!configured.length) return snapshots;
+      const byPartition = new Map(
+        snapshots.map((account) => [account.partition, account])
+      );
+      return configured.map((account) => ({
+        ...account,
+        latest: null,
+        meta: {},
+        ...byPartition.get(account.partition),
+      }));
+    },
+    platformOptions() {
+      return [...new Set(this.allAccounts.map((account) => account.platform).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b, "zh-CN")
+      );
     },
     accounts() {
-      return this.overview.accounts || [];
+      if (!this.platformFilter) return this.allAccounts;
+      return this.allAccounts.filter((account) => account.platform === this.platformFilter);
     },
-    // 平台分布：各平台下所有分组账号的最新快照求和
+    rows() {
+      if (!this.platformFilter) return dailyToRows(this.overview.daily);
+      return dailyToRows((this.overview.platformDaily || {})[this.platformFilter] || {});
+    },
     platformRows() {
-      const byPt = new Map();
-      for (const acc of this.accounts) {
-        if (!acc.latest) continue;
-        const cur =
-          byPt.get(acc.platform) ||
-          { platform: acc.platform, fans: 0, likes: 0, comments: 0, favorites: 0 };
-        for (const k of ["fans", "likes", "comments", "favorites"]) {
-          cur[k] += Number(acc.latest[k]) || 0;
+      const byPlatform = new Map();
+      for (const account of this.allAccounts) {
+        const current = byPlatform.get(account.platform) || {
+          platform: account.platform,
+          accounts: 0,
+        };
+        current.accounts += 1;
+        if (account.latest) {
+          for (const metric of STATS_METRICS) {
+            if (account.latest[metric.key] == null) continue;
+            current[metric.key] =
+              (current[metric.key] || 0) + (Number(account.latest[metric.key]) || 0);
+          }
         }
-        byPt.set(acc.platform, cur);
+        byPlatform.set(account.platform, current);
       }
-      return [...byPt.values()];
+      return [...byPlatform.values()];
+    },
+    lastSyncedAt() {
+      return this.accounts.reduce(
+        (latest, account) =>
+          Math.max(latest, Number(account.meta && account.meta.lastCollectAt) || 0),
+        0
+      );
+    },
+    overviewPlatformRows() {
+      return this.platformFilter ? [] : this.platformRows;
+    },
+    scopeSummary() {
+      const scope = this.platformFilter
+        ? `${this.platformFilter} · ${this.accounts.length} 个账号`
+        : `${this.platformOptions.length} 个平台 · ${this.accounts.length} 个账号`;
+      const sync = this.lastSyncedAt
+        ? `上次同步 ${formatDateTime(this.lastSyncedAt)}`
+        : "尚未同步";
+      const failed = this.accounts.filter(
+        (account) => account.meta && account.meta.lastError
+      ).length;
+      return [scope, sync, failed ? `${failed} 个账号上次失败` : ""]
+        .filter(Boolean)
+        .join(" · ");
+    },
+    scopeNote() {
+      return this.platformFilter
+        ? `仅显示 ${this.platformFilter} 的数据`
+        : "番茄视频、掘金不参与统计";
+    },
+    accountHint() {
+      return this.accounts.length
+        ? "点击账号查看趋势与发布增长"
+        : "暂无已配置的可统计账号";
+    },
+    progressPercent() {
+      return this.syncProgress ? this.syncProgress.percent : 0;
+    },
+    progressLabel() {
+      const progress = this.syncProgress;
+      if (!progress) return "准备同步…";
+      const prefix =
+        progress.status === "running"
+          ? `正在同步 ${progress.index}/${progress.total}`
+          : progress.status === "success"
+          ? `已完成 ${progress.done}/${progress.total}`
+          : `同步失败 ${progress.done}/${progress.total}`;
+      const error = progress.error ? ` · ${progress.error}` : "";
+      return `${prefix} · ${progress.label}${error}`;
     },
   },
   activated() {
     this.refresh();
-    this._unsubProgress = onStatsProgress((p) => {
-      this.progressText = `[${p.index + 1}/${p.total}] ${p.group} · ${accountDisplayLabel(p, p.platform)} ${
-        p.status === "running"
-          ? "采集中…"
-          : p.status === "success"
-          ? "✓"
-          : "✗ " + (p.error || "")
-      }`;
-    });
+    this._unsubProgress = onStatsProgress((progress) => this.onProgress(progress));
   },
   deactivated() {
     if (this._unsubProgress) this._unsubProgress();
-    this.progressText = "";
+    this._unsubProgress = null;
+    this.syncProgress = null;
     this.logVisible = false;
   },
   methods: {
     async refresh() {
       this.overview = await getOverviewStats();
+      if (
+        this.platformFilter &&
+        !this.platformOptions.includes(this.platformFilter)
+      ) {
+        this.platformFilter = "";
+      }
+    },
+    onProgress(progress) {
+      const done = progress.index + (progress.status === "running" ? 0 : 1);
+      const rawPercent = progress.total ? (done / progress.total) * 100 : 0;
+      this.syncProgress = {
+        index: progress.index + 1,
+        done,
+        total: progress.total,
+        percent:
+          progress.status === "running"
+            ? Math.max(4, Math.round(rawPercent))
+            : Math.round(rawPercent),
+        status: progress.status,
+        error: progress.error || "",
+        label: `${progress.group} · ${accountDisplayLabel(progress, progress.platform)}`,
+      };
     },
     async openLogs() {
       this.logs = await getCollectLogs();
@@ -123,15 +287,16 @@ export default {
         return;
       }
       this.syncing = true;
+      this.syncProgress = null;
       try {
         const res = await collectAccounts(accounts);
-        const failed = (res.results || []).filter((r) => !r.success);
+        const failed = (res.results || []).filter((result) => !result.success);
         if (res.error) {
           this.$message.warning(res.error);
         } else if (failed.length) {
           this.$message.warning(
             `完成，${failed.length} 个账号失败：${failed
-              .map((f) => `${f.group}·${accountDisplayLabel(f, f.platform)}`)
+              .map((item) => `${item.group}·${accountDisplayLabel(item, item.platform)}`)
               .join("、")}`
           );
         } else {
@@ -139,7 +304,7 @@ export default {
         }
       } finally {
         this.syncing = false;
-        this.progressText = "";
+        this.syncProgress = null;
         await this.refresh();
       }
     },
@@ -148,66 +313,104 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-@import "@/styles/variables.scss";
+@import "./page.scss";
 
-.data-stats-page {
-  padding: 14px 20px 20px;
+.sync-progress {
+  margin: -2px 0 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--acc-soft);
 }
 
-.page-head {
+.sync-progress-head {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 18px;
-  color: #303133;
-}
-
-.head-actions {
-  display: flex;
-  align-items: center;
   gap: 12px;
-}
-
-.progress-text {
+  color: var(--text-2);
   font-size: 12px;
-  color: #909399;
 }
 
-.platform-card {
-  margin-top: 12px;
-  background: #ffffff;
-  border: 1px solid $borderColor;
-  border-radius: 8px;
-  padding: 12px 14px;
+.sync-progress-track {
+  height: 4px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
 }
 
-.card-head {
+.sync-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--acc);
+  transition: width 0.24s ease;
+}
+
+.scope-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 
-.card-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #303133;
+.scope-controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
-.card-tip {
+.scope-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
   font-size: 12px;
-  color: #909399;
 }
 
-.card-empty {
-  padding: 40px 0;
-  text-align: center;
-  font-size: 13px;
-  color: #909399;
+.platform-select {
+  width: 142px;
+}
+
+.range-select {
+  width: 116px;
+}
+
+.scope-note {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.account-panel {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+
+.panel-head {
+  margin-bottom: 12px;
+
+  h3 {
+    margin: 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+}
+
+.gallery-pane {
+  ::v-deep .canvas-asset-gallery {
+    margin-top: 0;
+  }
 }
 </style>

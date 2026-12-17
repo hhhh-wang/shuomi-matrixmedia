@@ -1,12 +1,12 @@
 /**
  * 数据趋势视图层单元测试（不依赖 Electron / DOM）：
  * 1. dailyToRows 排序与字段透传
- * 2. isCollected 采集态判据（plays/likes/comments 任一 >0 才算采过）
+ * 2. isCollected 采集态判据（存在播放/互动字段即采过，真实 0 值不能误判为未采集）
  * 3. pickDaily 缺日补齐：未采集日继承前一已采集日数值 + __filled 标记（折线连续、不画 0）
  * 4. pickDaily 窗口起点前无数据时留 __missing（不给值）
  *
- * 背景：daily 快照只在采集当天与 fans 历史回填时写入，主进程 readOverview 会把缺的指标补 0，
- * 直接按日期键渲染会把「没采集」画成「归零」。2026-11-06 断网未采集实证。
+ * 背景：daily 快照只在采集当天与 fans 历史回填时写入；直接按日期键渲染会把
+ * 「没采集」画成「归零」。2026-11-06 断网未采集实证。
  *
  * 运行：yarn test:stats-trend
  */
@@ -20,7 +20,13 @@ require("@babel/register")({
 });
 
 const assert = require("assert");
-const { dailyToRows, isCollected, pickDaily, pickWeekly, pickMonthly } = require("../src/renderer/views/dataStats/statsUtils");
+const {
+  dailyToRows,
+  isCollected,
+  pickDaily,
+  pickWeekly,
+  pickMonthly,
+} = require("../src/renderer/views/dataStats/statsUtils");
 
 /* ---------- 1. dailyToRows ---------- */
 {
@@ -43,8 +49,9 @@ const { dailyToRows, isCollected, pickDaily, pickWeekly, pickMonthly } = require
   assert.strictEqual(isCollected({ plays: 12 }), true, "有播放=采过");
   assert.strictEqual(isCollected({ plays: 0, likes: 1 }), true, "有点赞=采过");
   assert.strictEqual(isCollected({ plays: 0, comments: 2 }), true, "有评论=采过");
+  assert.strictEqual(isCollected({ plays: 0, likes: 0 }), true, "真实全 0 快照=采过");
+  assert.strictEqual(isCollected({ favorites: 0 }), true, "只有收藏 0 也是完整快照");
   assert.strictEqual(isCollected({ fans: 3 }), false, "只有 fans 的残缺日=未采集");
-  assert.strictEqual(isCollected({ plays: 0, fans: 0 }), false, "全 0=未采集");
   assert.strictEqual(isCollected(null), false);
   assert.strictEqual(isCollected(undefined), false);
   console.log("✓ isCollected 判据");

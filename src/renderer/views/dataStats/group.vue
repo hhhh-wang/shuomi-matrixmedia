@@ -1,12 +1,23 @@
 <template>
-  <div class="data-stats-group-page">
-    <div class="page-head">
-      <img v-if="ptIcon" class="pt-icon" :src="ptIcon" alt="" />
-      <div class="head-text">
-        <h2 class="page-title">{{ groupName }} · {{ accountLabel }}</h2>
-        <p v-if="lastCollectText" class="page-desc">上次同步：{{ lastCollectText }}</p>
+  <!-- 页面改造标签：账号详情 · 方案A · 2026-12-17 -->
+  <div class="data-stats-page" data-page-redesign="账号详情-方案A-20261217">
+    <header class="page-head">
+      <div class="page-head-main">
+        <img v-if="ptIcon" class="pt-icon" :src="ptIcon" alt="" />
+        <div>
+          <h2 class="page-title">{{ accountLabel }}</h2>
+          <p class="page-subtitle" :title="meta.lastError || ''">{{ accountMeta }}</p>
+        </div>
       </div>
       <div class="head-actions">
+        <el-select v-model="days" class="range-select" size="small">
+          <el-option
+            v-for="item in ranges"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
         <el-button size="small" icon="el-icon-document" @click="openLogs">
           拉取记录
         </el-button>
@@ -20,20 +31,18 @@
           {{ syncing ? "同步中…" : "同步数据" }}
         </el-button>
       </div>
-    </div>
+    </header>
+
     <collect-log-dialog :visible.sync="logVisible" :logs="logs" />
-    <el-tabs v-model="activeTab" class="group-tabs">
-      <el-tab-pane label="数据" name="stats">
-        <stats-overview v-if="activeTab === 'stats'" :rows="rows" />
+
+    <el-tabs v-model="activeTab" class="page-tabs">
+      <el-tab-pane label="数据趋势" name="stats">
+        <stats-overview :rows="rows" :days="days" />
       </el-tab-pane>
-      <el-tab-pane label="发布数据增长" name="growth">
-        <publish-growth
-          v-if="activeTab === 'growth'"
-          :works="works"
-          :syncing="syncing"
-          :last-collect-at="meta.lastCollectAt"
-          @sync="syncThis"
-        />
+      <el-tab-pane label="发布增长" name="growth">
+        <div class="growth-panel">
+          <publish-growth :works="works" />
+        </div>
       </el-tab-pane>
     </el-tabs>
   </div>
@@ -44,7 +53,7 @@ import StatsOverview from "./components/StatsOverview.vue";
 import PublishGrowth from "./components/PublishGrowth.vue";
 import CollectLogDialog from "./components/CollectLogDialog.vue";
 import { PT_ICONS } from "./ptIcons";
-import { dailyToRows } from "./statsUtils";
+import { dailyToRows, formatDateTime, STATS_RANGES } from "./statsUtils";
 import {
   accountDisplayLabel,
   buildAccountPartitionOf,
@@ -64,6 +73,8 @@ export default {
     return {
       account: this.$route.meta,
       activeTab: "stats",
+      days: 30,
+      ranges: STATS_RANGES,
       daily: {},
       works: [],
       meta: {},
@@ -92,12 +103,14 @@ export default {
       return dailyToRows(this.daily);
     },
     lastCollectText() {
-      if (!this.meta.lastCollectAt) return "";
-      const d = new Date(this.meta.lastCollectAt);
-      const p = (n) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(
-        d.getHours()
-      )}:${p(d.getMinutes())}`;
+      return formatDateTime(this.meta.lastCollectAt);
+    },
+    accountMeta() {
+      const sync = this.lastCollectText
+        ? `上次同步 ${this.lastCollectText}`
+        : "尚未同步";
+      const failure = this.meta.lastError ? " · 上次同步失败" : "";
+      return `${this.groupName} · ${this.platform} · ${sync}${failure}`;
     },
   },
   // 主布局按路径和记录 id 缓存页面。仅在本页激活时读取，避免所有缓存实例同时响应路由。
@@ -126,7 +139,8 @@ export default {
         .map((log) => ({
           ...log,
           results: (log.results || []).filter(
-            (r) => r.platform === this.platform && r.partition === partition
+            (result) =>
+              result.platform === this.platform && result.partition === partition
           ),
         }))
         .filter((log) => log.results.length > 0);
@@ -135,7 +149,10 @@ export default {
     async syncThis() {
       if (this.syncing) return;
       const accounts = buildCollectAccounts(
-        (g, p, partition) => g === this.groupName && p === this.platform && partition === this.partition
+        (group, platform, partition) =>
+          group === this.groupName &&
+          platform === this.platform &&
+          partition === this.partition
       );
       if (!accounts.length) {
         this.$message.warning("该账号不存在或不参与统计");
@@ -160,49 +177,27 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.data-stats-group-page {
-  padding: 20px;
-}
-
-.page-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 4px;
-}
+@import "./page.scss";
 
 .pt-icon {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
   object-fit: contain;
   flex-shrink: 0;
 }
 
-.head-text {
-  flex: 1;
-  min-width: 0;
+.range-select {
+  width: 112px;
 }
 
-.page-title {
-  margin: 0;
-  font-size: 18px;
-  color: #303133;
-}
-
-.page-desc {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: #909399;
-}
-
-.head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.group-tabs {
-  margin-top: 8px;
+.growth-panel {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
 }
 </style>

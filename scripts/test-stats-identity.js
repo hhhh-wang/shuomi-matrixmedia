@@ -66,10 +66,23 @@ function checkGroupRows(accounts) {
     "../ptIcons": { PT_ICONS: {} },
     "@/store/permission": { usePermissionStore: () => ({ routers }) },
   }).default;
-  const rows = component.computed.rows.call({ accounts });
-  assert.deepEqual(rows.map((row) => row.fans), [10, 40, 50, 40, 40]);
-  assert.equal(rows[1].path, "/data-stats/group/甲组/抖音-共享号");
-  assert.equal(rows[3].path, "/data-stats/group/乙组/抖音");
+  const rows = component.computed.rows.call({
+    accounts,
+    ...component.data(),
+    platformFilter: "",
+  });
+  assert.deepEqual(rows.map((row) => row.group), ["甲组", "乙组"]);
+  assert.deepEqual(rows.map((row) => row.fans), [50, 40]);
+  assert.deepEqual(rows[0].children.map((row) => row.fans), [10, 40]);
+  assert.deepEqual(rows[1].children.map((row) => row.fans), [40]);
+  assert.equal(rows[0].children[1].path, "/data-stats/group/甲组/抖音-共享号");
+  assert.equal(rows[1].children[0].path, "/data-stats/group/乙组/抖音");
+  const filteredRows = component.computed.rows.call({
+    accounts,
+    ...component.data(),
+    platformFilter: "视频号",
+  });
+  assert.equal(filteredRows.length, 0, "平台筛选应排除不匹配的平台账号");
 }
 
 async function checkHttp(phone) {

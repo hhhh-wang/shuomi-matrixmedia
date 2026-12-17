@@ -13,12 +13,17 @@ export function dailyToRows(daily) {
 
 /**
  * 该日是否真的采集过。
- * daily 快照只在采集当天与 fans 历史回填时写入；主进程 readOverview 会把缺的指标补 0，
- * 所以「有行」不等于「采过」——只有 fans 的残缺日（如 2026-11-06 视频号单点）必须当成未采集，
- * 否则折线会被画成归零、卡片 delta 会把缺日差值当成一天的增长。
+ * fans 历史回填只写 fans；完整快照至少会带一项互动或播放数据（允许为 0）。
+ * 因此按字段是否存在判断，而不是按数值是否大于 0，避免真实全 0 快照被误判。
  */
 export function isCollected(row) {
-  return !!row && (row.plays > 0 || row.likes > 0 || row.comments > 0);
+  if (!row) return false;
+  return ["plays", "likes", "comments", "favorites", "shares"].some(
+    (key) =>
+      row[key] != null &&
+      row[key] !== "" &&
+      Number.isFinite(Number(row[key]))
+  );
 }
 
 /**
@@ -96,8 +101,34 @@ export function pickMonthly(rows, months = 12) {
 
 /** 统计指标定义（卡片、折线图、柱状图共用） */
 export const STATS_METRICS = [
-  { key: "fans", label: "粉丝总数", color: "#409EFF" },
-  { key: "likes", label: "点赞总数", color: "#F56C6C" },
-  { key: "comments", label: "评论总数", color: "#E6A23C" },
-  { key: "favorites", label: "收藏总数", color: "#67C23A" },
+  { key: "fans", label: "粉丝总数", shortLabel: "粉丝", color: "var(--acc)" },
+  { key: "plays", label: "播放总数", shortLabel: "播放", color: "var(--info)" },
+  { key: "likes", label: "点赞总数", shortLabel: "点赞", color: "var(--err)" },
+  { key: "comments", label: "评论总数", shortLabel: "评论", color: "var(--warn)" },
+  { key: "favorites", label: "收藏总数", shortLabel: "收藏", color: "var(--ok)" },
+  { key: "shares", label: "分享总数", shortLabel: "分享", color: "#8b5cf6" },
 ];
+
+/** 时间范围选项（总览与账号详情共用） */
+export const STATS_RANGES = [
+  { label: "近 7 天", value: 7 },
+  { label: "近 30 天", value: 30 },
+  { label: "近 90 天", value: 90 },
+  { label: "近 180 天", value: 180 },
+];
+
+/** 空值不伪装成 0，列表和图表共用。 */
+export function formatNumber(value) {
+  if (value == null || value === "") return "—";
+  return Number(value || 0).toLocaleString("zh-CN");
+}
+
+export function formatDateTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
