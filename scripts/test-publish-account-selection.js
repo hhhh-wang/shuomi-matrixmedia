@@ -96,10 +96,148 @@ async function checkForm(textType, pt, component) {
   assert.deepEqual(Array.from(checked, (node) => node.id), ["a", "old"]);
 }
 
+async function checkArticlePlatformScoping() {
+  const manager = methodsOf("views/videoManager/index.vue", [
+    "openHistoryEditor",
+    "isPublishFailed",
+  ]);
+  let captured = null;
+  manager.$message = { warning() {}, info() {} };
+  manager.$refs = {
+    articlePublishRef: {
+      openRepublish(payload) {
+        captured = payload;
+        return true;
+      },
+    },
+  };
+  const row = {
+    textType: "article",
+    showAlltype: [
+      {
+        id: "juejin",
+        pt: "掘金",
+        textType: "article",
+        group: "甲组",
+        accountKey: "juejin-a",
+        phone: "甲组-juejin-a",
+        publishStatus: "success",
+      },
+      {
+        id: "baijia-failed",
+        pt: "百家号",
+        textType: "article",
+        group: "甲组",
+        accountKey: "baijia-a",
+        phone: "甲组-baijia-a",
+        publishStatus: "failed",
+        publishFailCount: 1,
+      },
+      {
+        id: "baijia-ok",
+        pt: "百家号",
+        textType: "article",
+        group: "乙组",
+        accountKey: "baijia-b",
+        phone: "乙组-baijia-b",
+        publishStatus: "success",
+      },
+    ],
+  };
+  assert.equal(
+    await manager.openHistoryEditor(row, {}, { platform: "百家号" }),
+    true
+  );
+  assert.equal(captured.sample.id, "baijia-failed");
+  assert.deepEqual(
+    captured.records.map((item) => item.id),
+    ["baijia-failed", "baijia-ok"],
+    "指定平台重发时不能混入其他平台的样本和记录"
+  );
+  assert.deepEqual(
+    captured.failedTargets.map((item) => item.id),
+    ["baijia-failed"],
+    "应只预选当前平台的失败账号"
+  );
+}
+
+async function checkDrawerRepublishFocus() {
+  const manager = methodsOf("views/videoManager/index.vue", [
+    "republishSelectedTask",
+    "republishSelectedTaskFromDetail",
+  ]);
+  const taskButton = { isConnected: true };
+  const drawerButton = { isConnected: true };
+  let captured = null;
+  let closeWithoutFocusRestore = 0;
+  manager.selectedTask = { key: "task-a", row: { textType: "article" } };
+  manager.$refs = {
+    taskList: {
+      taskButton(key) {
+        return key === "task-a" ? taskButton : null;
+      },
+    },
+    taskDrawer: {
+      closeWithoutFocusRestore() {
+        closeWithoutFocusRestore += 1;
+        manager.taskDrawerVisible = false;
+      },
+    },
+  };
+  manager.handleRepublish = async (row, returnFocus, options) => {
+    captured = { row, returnFocus, options };
+    return true;
+  };
+  manager.taskDrawerVisible = true;
+  manager.skipDrawerFocusRestore = false;
+
+  assert.equal(
+    await manager.republishSelectedTaskFromDetail({
+      detail: { pt: "百家号" },
+      returnFocus: drawerButton,
+    }),
+    true
+  );
+  assert.equal(captured.returnFocus, drawerButton, "取消时应回到抽屉按钮");
+  assert.equal(
+    captured.options.editorReturnFocus,
+    taskButton,
+    "发布弹窗关闭后应回到仍存在于列表中的任务按钮"
+  );
+  assert.equal(captured.options.platform, "百家号");
+  assert.equal(manager.taskDrawerVisible, false);
+  assert.equal(closeWithoutFocusRestore, 1);
+  assert.equal(
+    manager.skipDrawerFocusRestore,
+    true,
+    "重发成功关闭抽屉时不能让抽屉动画抢走发布弹窗焦点"
+  );
+  const drawer = methodsOf(
+    "views/videoManager/components/PublishTaskDrawer.vue",
+    ["closeWithoutFocusRestore"]
+  );
+  drawer.$refs = { drawer: { prevActiveElement: drawerButton } };
+  Object.defineProperty(drawer, "internalVisible", {
+    configurable: true,
+    set(value) {
+      this.closedBySetter = value;
+    },
+  });
+  drawer.closeWithoutFocusRestore();
+  assert.equal(
+    drawer.$refs.drawer.prevActiveElement,
+    null,
+    "关闭重发抽屉时应清除 Element UI 的旧焦点目标"
+  );
+  assert.equal(drawer.closedBySetter, false);
+}
+
 (async () => {
   await checkForm("local", "抖音", "LocalVideoPublish");
   await checkForm("article", "掘金", "LocalArticlePublish");
-  console.log("test-publish-account-selection: 视频与文章的历史重发、旧账号和跨组选择通过");
+  await checkArticlePlatformScoping();
+  await checkDrawerRepublishFocus();
+  console.log("test-publish-account-selection: 视频与文章的历史重发、跨平台范围、焦点回收及旧账号选择通过");
 })().catch((error) => {
   console.error(error);
   process.exitCode = 1;

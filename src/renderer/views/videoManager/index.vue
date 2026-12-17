@@ -1,51 +1,56 @@
 <template>
+  <!-- 页面改造标签：发布管理 · 方案A · 2026-12-17 -->
   <div
     class="page-shell video-manager-page"
+    data-page-redesign="发布管理-方案A-20261217"
     @dragover.prevent
     @drop.prevent="onDropVideoFile"
   >
-    <div class="page-header">
-      <el-radio-group v-model="managementKind" size="medium" aria-label="发布管理">
-        <el-radio-button label="local">视频管理</el-radio-button>
-        <el-radio-button label="article">文章管理</el-radio-button>
-      </el-radio-group>
-      <p class="page-desc">
-        {{ managementKind === "article" ? "编辑掘金、百家号文章或导入头条文档" : "可将视频文件拖到本页开始编辑" }}
-      </p>
-    </div>
-
-    <div class="toolbar section-card el-card is-never-shadow">
-      <div class="toolbar-inner">
-        <div class="toolbar-left">
-          <span class="toolbar-label">发布操作</span>
-          <el-button v-if="managementKind === 'local'" type="primary" @click="selectVideoFile"
-            >选择视频发布</el-button
-          >
-          <el-button v-if="managementKind === 'local'" type="primary" plain @click="openDirectoryPublish"
-            >目录发布</el-button
-          >
-          <el-button v-if="managementKind === 'article'" type="success" @click="openArticlePublish"
-            >发布文章</el-button
-          >
-          <el-button plain icon="el-icon-download" @click="openCanvasPicker()">从硕米TV导入</el-button>
-        </div>
-        <div class="toolbar-right">
-          <el-button plain :loading="exportingHistory" @click="exportHistory"
-            >导出当前记录</el-button
-          >
-          <span class="toolbar-label">帮助</span>
-          <el-button type="warning" plain @click="openFeatureWall"
-            >问题与新需求</el-button
-          >
-          <el-button type="warning" plain @click="openQQGroup"
-            >加入作者QQ群</el-button
-          >
-          <el-button type="danger" plain @click="openGitHubStar"
-            >⭐ GitHub Star</el-button
-          >
-        </div>
+    <header class="publish-page-head">
+      <div class="publish-page-title">
+        <h1>发布管理</h1>
+        <p>统一管理视频、文章发布与定时任务，优先处理异常和待核对结果。</p>
       </div>
-    </div>
+      <div class="head-actions">
+        <el-dropdown trigger="click" @command="handleCreateCommand">
+          <el-button type="primary" icon="el-icon-plus">
+            发布内容
+            <i class="el-icon-arrow-down el-icon--right" />
+          </el-button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="video" icon="el-icon-video-camera">
+              发布视频
+            </el-dropdown-item>
+            <el-dropdown-item command="directory" icon="el-icon-folder">
+              目录批量发布
+            </el-dropdown-item>
+            <el-dropdown-item command="article" icon="el-icon-document">
+              发布文章
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </el-dropdown>
+        <el-button
+          plain
+          icon="el-icon-download"
+          @click="handleCanvasImport"
+        >
+          从硕米TV导入
+        </el-button>
+        <el-dropdown trigger="click" @command="handleMoreCommand">
+          <el-button plain>
+            更多
+            <i class="el-icon-arrow-down el-icon--right" />
+          </el-button>
+          <el-dropdown-menu slot="dropdown">
+            <el-dropdown-item command="feature">
+              问题与新需求
+            </el-dropdown-item>
+            <el-dropdown-item command="qq">加入作者QQ群</el-dropdown-item>
+            <el-dropdown-item command="github">GitHub Star</el-dropdown-item>
+          </el-dropdown-menu>
+        </el-dropdown>
+      </div>
+    </header>
 
     <LocalVideoPublish
       ref="localPublishRef"
@@ -59,136 +64,40 @@
     />
     <CanvasAssetPicker ref="canvasPicker" :apply-asset="applyCanvasAsset" />
 
-    <div class="info-box">
-      <template v-for="(item, index) in visibleRecordGroups">
-        <el-card
-          v-if="item && item.length"
-          :key="index"
-          class="section-card record-card"
-          shadow="never"
-        >
-          <div slot="header" class="card-header">
-            <span class="date-label">{{ index }}</span>
-            <span class="card-sub">本地发布记录</span>
-          </div>
-          <el-table :data="item" border style="width: 100%">
-            <el-table-column prop="bt" label="标题" min-width="180" />
-            <el-table-column prop="phone" label="发布分组" min-width="120" />
-            <el-table-column label="发布进度" min-width="360">
-              <template slot-scope="scope">
-                <div
-                  v-for="(sub, si) in scope.row.showAlltype"
-                  :key="si"
-                  class="progress-row"
-                  role="group"
-                  tabindex="0"
-                  :data-publish-record-id="sub.id"
-                  :data-publish-record-date="sub.date || index"
-                >
-                  <span class="pt-name" :title="accountDisplayLabel(sub)">{{
-                    accountDisplayLabel(sub)
-                  }}</span>
-                  <div class="progress-detail">
-                    <span class="progress-count"
-                      >重发 {{ normalizeCount(sub.republishCount) }} 次</span
-                    >
-                    <span class="progress-count success"
-                      >成功 {{ normalizeCount(sub.publishSuccessCount) }}</span
-                    >
-                    <span
-                      class="progress-count fail"
-                      :class="{ 'fail-clickable': hasFailScreenshot(sub) }"
-                      :title="
-                        hasFailScreenshot(sub)
-                          ? '点击查看发布失败时的页面截图'
-                          : ''
-                      "
-                      @click="hasFailScreenshot(sub) && openFailScreenshot(scope.row, sub)"
-                      >失败 {{ normalizeCount(sub.publishFailCount) }}</span
-                    >
-                    <span
-                      v-if="normalizeCount(sub.publishAbnormalCount) > 0"
-                      class="progress-count fail"
-                      :class="{ 'fail-clickable': hasFailScreenshot(sub) }"
-                      :title="
-                        hasFailScreenshot(sub)
-                          ? '点击查看发布异常时的页面截图'
-                          : ''
-                      "
-                      @click="hasFailScreenshot(sub) && openFailScreenshot(scope.row, sub)"
-                      >异常
-                      {{ normalizeCount(sub.publishAbnormalCount) }}</span
-                    >
-                    <el-tag
-                      size="mini"
-                      :type="publishStatusType(sub.publishStatus)"
-                      >{{ publishStatusText(sub.publishStatus, sub.reviewStatus) }}</el-tag
-                    >
-                    <el-button
-                      v-if="canInspectPublishWindow(scope.row, sub)"
-                      :type="
-                        hasActivePublishWindow(scope.row, sub)
-                          ? 'primary'
-                          : 'info'
-                      "
-                      plain
-                      size="mini"
-                      icon="el-icon-view"
-                      class="inspect-window-btn"
-                      :loading="isInspectingWindow(scope.row, sub)"
-                      :title="
-                        hasActivePublishWindow(scope.row, sub)
-                          ? '将后台发布窗口切到前台实时查看进度'
-                          : '查看或核对当前后台发布窗口'
-                      "
-                      @click="handleShowPublishWindow(scope.row, sub)"
-                    >
-                      查看窗口
-                    </el-button>
-                  </div>
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="260">
-              <template slot-scope="scope">
-                <el-button
-                  v-if="canGetStatus(scope.row)"
-                  type="primary"
-                  size="mini"
-                  class="mb8"
-                  :loading="isStatusLoading(scope.row)"
-                  :disabled="isStatusLoading(scope.row)"
-                  @click="handleGetStatus(scope.row)"
-                >
-                  获取状态
-                </el-button>
-                <el-popconfirm
-                  confirm-button-text="删除"
-                  cancel-button-text="取消"
-                  icon="el-icon-info"
-                  icon-color="red"
-                  title="确定删除这条记录吗？"
-                  @confirm="handleDelete(scope.row, index)"
-                >
-                  <el-button slot="reference" type="danger" size="mini"
-                    >删除</el-button
-                  >
-                </el-popconfirm>
-                <el-button
-                  v-if="canRepublish(scope.row)"
-                  type="warning"
-                  size="mini"
-                  class="mb8"
-                  @click="handleRepublish(scope.row, $event.currentTarget)"
-                >
-                  重新发布
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </template>
-    </div>
+    <publish-task-list
+      ref="taskList"
+      :tasks="pageTasks"
+      :total="filteredTasks.length"
+      :page="taskPage"
+      :page-size="taskPageSize"
+      :counts="taskStatusCounts"
+      :filters="taskFilters"
+      :platform-options="platformOptions"
+      :group-options="groupOptions"
+      :selected-key="selectedTaskKey"
+      :has-any-tasks="allTasks.length > 0"
+      :exporting="exportingHistory"
+      @filter-change="handleFilterChange"
+      @page-change="handlePageChange"
+      @select-task="openTaskDrawer"
+      @export="exportHistory"
+      @reset-filters="resetTaskFilters"
+    />
+
+    <publish-task-drawer
+      ref="taskDrawer"
+      :visible.sync="taskDrawerVisible"
+      :task="selectedTaskForDrawer"
+      :focus-record-id="focusRecordId"
+      :deleting="deletingTask"
+      @closed="handleTaskDrawerClosed"
+      @get-status="getSelectedTaskStatus"
+      @republish="republishSelectedTask"
+      @republish-detail="republishSelectedTaskFromDetail"
+      @screenshot="openSelectedTaskScreenshot"
+      @show-window="showSelectedTaskWindow"
+      @delete="deleteSelectedTask"
+    />
 
     <!-- 发布失败截图：点记录里的「失败 / 异常」次数打开 -->
     <el-dialog
@@ -239,15 +148,14 @@
 <script>
 import { ipcRenderer } from "electron";
 import dataRequest from "@/utils/dataRequest";
-import copyToClipboard from "@/utils/copy";
 import ptConfig from "@/utils/configUrl";
-import openLoginWindow from "@/utils/openLoginWindow";
 import LocalVideoPublish from "@/components/LocalVideoPublish.vue";
 import LocalArticlePublish from "@/components/LocalArticlePublish.vue";
 import CanvasAssetPicker from "@/components/canvas/CanvasAssetPicker.vue";
+import PublishTaskList from "./components/PublishTaskList.vue";
+import PublishTaskDrawer from "./components/PublishTaskDrawer.vue";
 import { normalizeVideoRecordMetadata } from "../../../shared/videoMetadata.js";
 import {
-  accountDisplayLabel,
   buildAccountPartitionOf,
   recordAccountKeyOf,
   recordGroupOf,
@@ -258,6 +166,28 @@ import {
   matchPublishWindowEntry,
 } from "../../../shared/publishWindowMatch.js";
 import { resolvePublishCompletion } from "../../../shared/publishResult.js";
+import {
+  buildPublishTasks,
+  collectPublishTaskDeleteItems,
+  collectPublishTaskOptions,
+  dateRangeStart,
+  filterPublishTasks,
+  findPublishTaskByRecord,
+  sortPublishTasks,
+  summarizePublishDeleteResults,
+  summarizePublishTasks,
+  taskToExportGroups,
+} from "./publishTaskUtils.js";
+
+const DEFAULT_TASK_FILTERS = Object.freeze({
+  status: "all",
+  contentType: "all",
+  platform: "",
+  group: "",
+  dateRange: "all",
+  keyword: "",
+});
+const TASK_PAGE_SIZE = 30;
 
 export default {
   name: "VideoManager",
@@ -265,19 +195,25 @@ export default {
     LocalVideoPublish,
     LocalArticlePublish,
     CanvasAssetPicker,
+    PublishTaskList,
+    PublishTaskDrawer,
   },
   data() {
     return {
-      // 抖音获取发布状态的class名称
-      statusCalss: ".video-card-zQ02ng",
       ptConfig,
       managementKind: "local",
       dataList: {},
       exportingHistory: false,
       taskHandlers: new Map(),
       statusLoadingMap: {},
-      loginData: {},
-      showLoginDialog: false,
+      taskFilters: { ...DEFAULT_TASK_FILTERS },
+      taskPage: 1,
+      taskPageSize: TASK_PAGE_SIZE,
+      selectedTaskKey: "",
+      taskDrawerVisible: false,
+      focusRecordId: "",
+      deletingTask: false,
+      skipDrawerFocusRestore: false,
       // 发布失败截图弹窗
       screenshotDialogVisible: false,
       screenshotLoading: false,
@@ -290,10 +226,98 @@ export default {
     };
   },
   computed: {
+    allTasks() {
+      return buildPublishTasks(this.dataList);
+    },
+    contentTasks() {
+      return filterPublishTasks(this.allTasks, {
+        contentType: this.taskFilters.contentType,
+      });
+    },
+    taskOptions() {
+      return collectPublishTaskOptions(this.contentTasks);
+    },
+    platformOptions() {
+      return this.taskOptions.platformOptions;
+    },
+    groupOptions() {
+      return this.taskOptions.groupOptions;
+    },
+    dateFrom() {
+      return dateRangeStart(this.taskFilters.dateRange);
+    },
+    baseTasks() {
+      return filterPublishTasks(this.contentTasks, {
+        platform: this.taskFilters.platform,
+        group: this.taskFilters.group,
+        keyword: this.taskFilters.keyword,
+        dateFrom: this.dateFrom,
+      });
+    },
+    taskStatusCounts() {
+      return summarizePublishTasks(this.baseTasks);
+    },
+    filteredTasks() {
+      return sortPublishTasks(
+        filterPublishTasks(this.baseTasks, {
+          statusGroup: this.taskFilters.status,
+        }),
+        this.taskFilters.status
+      );
+    },
+    taskTotalPages() {
+      return Math.max(1, Math.ceil(this.filteredTasks.length / this.taskPageSize));
+    },
+    pageTasks() {
+      const start = (this.taskPage - 1) * this.taskPageSize;
+      return this.filteredTasks.slice(start, start + this.taskPageSize);
+    },
+    selectedTask() {
+      if (!this.selectedTaskKey) return null;
+      return (
+        this.allTasks.find((task) => task.key === this.selectedTaskKey) || null
+      );
+    },
+    selectedTaskForDrawer() {
+      const task = this.selectedTask;
+      if (!task || !task.row) return null;
+      return {
+        ...task,
+        canGetStatus: this.canGetStatus(task.row),
+        canRepublish: this.canRepublish(task.row),
+        statusLoading: this.isStatusLoading(task.row),
+        detailViews: task.detailViews.map((detail) => ({
+          ...detail,
+          canRepublish: this.canRepublish(task.row),
+          canInspectWindow: this.canInspectPublishWindow(
+            task.row,
+            detail.original
+          ),
+          windowActive: this.hasActivePublishWindow(
+            task.row,
+            detail.original
+          ),
+          windowLoading: this.isInspectingWindow(task.row, detail.original),
+        })),
+      };
+    },
     visibleRecordGroups() {
-      // 回执匹配仍需访问完整数据，筛选只影响展示及导出。
-      return Object.fromEntries(Object.entries(this.dataList).map(([date, rows]) =>
-        [date, rows.filter(row => row.textType === this.managementKind)]));
+      return taskToExportGroups(this.filteredTasks);
+    },
+  },
+  watch: {
+    "$route.query.recordId"() {
+      this.focusActivityRecord();
+    },
+    taskTotalPages(totalPages) {
+      if (this.taskPage > totalPages) this.taskPage = totalPages;
+      if (this.taskPage < 1) this.taskPage = 1;
+    },
+    selectedTask(task) {
+      if (!task && this.taskDrawerVisible) {
+        this.taskDrawerVisible = false;
+        this.focusRecordId = "";
+      }
     },
   },
   mounted() {
@@ -328,7 +352,6 @@ export default {
     this.stopActiveWindowPolling();
   },
   methods: {
-    accountDisplayLabel,
     startActiveWindowPolling() {
       this.refreshActivePublishWindows();
       if (this._activeWindowTimer) return;
@@ -343,6 +366,8 @@ export default {
       }
     },
     async refreshActivePublishWindows({ reloadOnChange = false } = {}) {
+      if (this._activeWindowRefreshing) return;
+      this._activeWindowRefreshing = true;
       try {
         const list = await ipcRenderer.invoke("publish:list-active-windows");
         const nextList = Array.isArray(list) ? list : [];
@@ -353,11 +378,17 @@ export default {
           .join("|");
         const prevSig = this._lastActiveWindowSig;
         this._lastActiveWindowSig = sig;
-        this.activePublishWindows = nextList;
+        if (!this._activeWindowsInitialized || sig !== prevSig) {
+          this.activePublishWindows = nextList;
+          this._activeWindowsInitialized = true;
+        }
         if (reloadOnChange && prevSig !== undefined && sig !== prevSig) {
           this.loadRecords();
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        this._activeWindowRefreshing = false;
+      }
     },
     windowActionKey(row, sub) {
       const q = buildPublishWindowQuery(row, sub);
@@ -433,7 +464,6 @@ export default {
         this.exportingHistory = false;
       }
     },
-    copy: copyToClipboard,
     getStatusRowKey(row) {
       if (!row) return "";
       // 账号身份按登录主键 accountKey（回退历史 phone "-" 前缀）
@@ -614,38 +644,6 @@ export default {
         this.$message.error("打开截图失败：" + ((e && e.message) || e));
       }
     },
-    publishStatusType(status) {
-      if (status === "success") return "success";
-      if (
-        status === "fail" ||
-        status === "failed" ||
-        status === "expired" ||
-        status === "abnormal"
-      )
-        return "danger";
-      if (status === "scheduled" || status === "native_scheduled" || status === "skipped") return "info";
-      if (status === "draft") return "info";
-      // 草稿点了保存但平台无草稿箱可核验：不算失败，用 warning 提示人工确认
-      if (status === "draft_unverified") return "warning";
-      // 登录失效要人工扫码才能恢复，用 danger 让它在列表里显眼（文案见 publishStatusText）
-      if (status === "login_required") return "danger";
-      return "warning";
-    },
-    publishStatusText(status, reviewStatus) {
-      if (status === 'success' && reviewStatus === 'pending') return '已发布';
-      if (status === "success") return "成功";
-      if (status === "fail" || status === "failed") return "失败";
-      if (status === "abnormal") return "发布异常";
-      if (status === "scheduled") return "等待定时发布";
-      if (status === "native_scheduled") return "平台已排期";
-      if (status === "skipped") return "已跳过";
-      if (status === "expired") return "任务过期";
-      if (status === "draft") return "已保存草稿";
-      if (status === "draft_unverified") return "草稿未核验";
-      if (status === "drafting") return "保存草稿中";
-      if (status === "login_required") return "需重新登录";
-      return "发布中";
-    },
     isPublishFailed(row) {
       if (!row) return false;
       if (
@@ -666,25 +664,44 @@ export default {
     canRepublish(row) {
       return row && (row.textType === "local" || row.textType === "article");
     },
-    async handleRepublish(row, returnFocus = document.activeElement) {
-      if (this._openingRepublish) return;
+    async handleRepublish(
+      row,
+      returnFocus = document.activeElement,
+      options = {}
+    ) {
+      if (this._openingRepublish) return false;
       this._openingRepublish = true;
       try {
-        const opened = await this.openHistoryEditor(row, returnFocus);
+        const opened = await this.openHistoryEditor(
+          row,
+          returnFocus,
+          options
+        );
         if (!opened && returnFocus?.isConnected) returnFocus.focus();
+        return opened;
       } catch (error) {
         this.$message.error(error.message || "无法打开历史记录，请重试");
         if (returnFocus?.isConnected) returnFocus.focus();
+        return false;
       } finally {
         this._openingRepublish = false;
       }
     },
-    async openHistoryEditor(row, returnFocus) {
-      const details = (row && row.showAlltype) || [];
+    async openHistoryEditor(row, returnFocus, options = {}) {
+      const platform = String(options.platform || "").trim();
+      const editorReturnFocus = options.editorReturnFocus || returnFocus;
+      const allDetails = (row && row.showAlltype) || [];
+      const details = platform
+        ? allDetails.filter(
+            (record) =>
+              record && String(record.pt || "").trim() === platform
+          )
+        : allDetails;
       if (!details.length) {
         this.$message.warning("当前记录没有可重发的平台");
         return;
       }
+      if (editorReturnFocus && editorReturnFocus.isConnected === false) return;
       const records = details.map((record) => {
         const target = {
           id: record.id,
@@ -711,7 +728,7 @@ export default {
       if (row.textType === "article") {
         const sample = details[0] || {};
         const ok = this.$refs.articlePublishRef.openRepublish({
-          returnFocus,
+          returnFocus: editorReturnFocus,
           sample,
           records,
           failedTargets,
@@ -730,7 +747,6 @@ export default {
         .find(Boolean);
       const localFileExists =
         filePath && (await ipcRenderer.invoke("fs:existsSync", filePath));
-      if (returnFocus && !returnFocus.isConnected) return;
       if (!filePath || (!localFileExists && !remoteFileUrl)) {
         if (!localFileExists && filePath) {
           this.$message.info("本地视频文件已不存在，请重新选择视频文件。");
@@ -812,13 +828,12 @@ export default {
         }
       }
 
-      if (returnFocus && !returnFocus.isConnected) return;
       const sample = details[0] || {};
       const description = records.find((item) => item.description)?.description || "";
       const shortTitle = records.find((item) => item.pt === "视频号" && item.shortTitle)?.shortTitle || "";
 
       const ok = this.$refs.localPublishRef.openRepublish({
-        returnFocus,
+        returnFocus: editorReturnFocus,
         filePath,
         textOtherName: sample.textOtherName || "",
         form: {
@@ -1177,6 +1192,178 @@ export default {
     openGitHubStar() {
       window.open("https://github.com/hanliang97/MatrixMedia", "_blank");
     },
+    handleCreateCommand(command) {
+      if (command === "video") {
+        this.managementKind = "local";
+        this.selectVideoFile();
+      } else if (command === "directory") {
+        this.managementKind = "local";
+        this.openDirectoryPublish();
+      } else if (command === "article") {
+        this.managementKind = "article";
+        this.openArticlePublish();
+      }
+    },
+    handleMoreCommand(command) {
+      if (command === "feature") this.openFeatureWall();
+      else if (command === "qq") this.openQQGroup();
+      else if (command === "github") this.openGitHubStar();
+    },
+    handleCanvasImport() {
+      if (
+        this.taskFilters.contentType === "local" ||
+        this.taskFilters.contentType === "article"
+      ) {
+        this.managementKind = this.taskFilters.contentType;
+      }
+      this.openCanvasPicker();
+    },
+    handleFilterChange(patch) {
+      const contentTypeChanged =
+        patch.contentType &&
+        patch.contentType !== this.taskFilters.contentType;
+      Object.assign(this.taskFilters, patch);
+      if (contentTypeChanged) {
+        if (
+          this.taskFilters.contentType === "local" ||
+          this.taskFilters.contentType === "article"
+        ) {
+          this.managementKind = this.taskFilters.contentType;
+        }
+        if (
+          this.taskFilters.platform &&
+          !this.platformOptions.includes(this.taskFilters.platform)
+        ) {
+          this.taskFilters.platform = "";
+        }
+        if (
+          this.taskFilters.group &&
+          !this.groupOptions.includes(this.taskFilters.group)
+        ) {
+          this.taskFilters.group = "";
+        }
+      }
+      this.taskPage = 1;
+    },
+    handlePageChange(page) {
+      const next = Number(page);
+      if (!Number.isFinite(next)) return;
+      this.taskPage = Math.min(this.taskTotalPages, Math.max(1, Math.floor(next)));
+    },
+    resetTaskFilters() {
+      this.taskFilters = { ...DEFAULT_TASK_FILTERS };
+      this.taskPage = 1;
+    },
+    openTaskDrawer(task) {
+      if (!task) return;
+      this.selectedTaskKey = task.key;
+      this.focusRecordId = "";
+      this.skipDrawerFocusRestore = false;
+      this.taskDrawerVisible = true;
+    },
+    handleTaskDrawerClosed() {
+      const key = this.selectedTaskKey;
+      const shouldRestoreFocus = !this.skipDrawerFocusRestore;
+      this.skipDrawerFocusRestore = false;
+      this.selectedTaskKey = "";
+      this.focusRecordId = "";
+      this.$nextTick(() => {
+        if (shouldRestoreFocus && this.$refs.taskList) {
+          this.$refs.taskList.focusTask(key);
+        }
+      });
+    },
+    getSelectedTaskStatus() {
+      const task = this.selectedTask;
+      if (task) return this.handleGetStatus(task.row);
+    },
+    async republishSelectedTask(returnFocus, detailView = null) {
+      const task = this.selectedTask;
+      if (!task) return false;
+      const editorReturnFocus =
+        (this.$refs.taskList &&
+          this.$refs.taskList.taskButton(task.key)) ||
+        returnFocus;
+      const opened = await this.handleRepublish(task.row, returnFocus, {
+        editorReturnFocus,
+        platform: detailView && detailView.pt,
+      });
+      if (!opened) return false;
+      this.skipDrawerFocusRestore = true;
+      if (this.$refs.taskDrawer) {
+        this.$refs.taskDrawer.closeWithoutFocusRestore();
+      } else {
+        this.taskDrawerVisible = false;
+      }
+      return true;
+    },
+    republishSelectedTaskFromDetail(payload = {}) {
+      return this.republishSelectedTask(
+        payload.returnFocus,
+        payload.detail || null
+      );
+    },
+    openSelectedTaskScreenshot(detailView) {
+      const task = this.selectedTask;
+      if (task && detailView && detailView.original) {
+        return this.openFailScreenshot(task.row, detailView.original);
+      }
+    },
+    showSelectedTaskWindow(detailView) {
+      const task = this.selectedTask;
+      if (task && detailView && detailView.original) {
+        return this.handleShowPublishWindow(task.row, detailView.original);
+      }
+    },
+    async deleteSelectedTask() {
+      const task = this.selectedTask;
+      if (!task || this.deletingTask) return;
+      this.deletingTask = true;
+      try {
+        const items = collectPublishTaskDeleteItems(task);
+        if (!items.length) return;
+        const results = await Promise.all(
+          items.map((item) =>
+            dataRequest({
+              type: "delete",
+              fileName: "pushData",
+              item,
+            }).catch((error) => ({
+              success: false,
+              message: (error && error.message) || String(error),
+            }))
+          )
+        );
+        await this.loadRecords().catch(() => {});
+        const outcome = summarizePublishDeleteResults(results);
+        if (outcome.failed) {
+          if (!this.selectedTask) {
+            this.taskDrawerVisible = false;
+            this.focusRecordId = "";
+          }
+          this.$message.error(
+            outcome.deleted > 0
+              ? `已删除 ${outcome.deleted} 条，另有 ${outcome.failed} 条删除失败，请刷新后重试`
+              : `删除任务失败：${
+                  outcome.message || "本地数据服务未确认删除"
+                }`
+          );
+          return;
+        }
+        this.taskDrawerVisible = false;
+        this.focusRecordId = "";
+        this.$message.success(
+          `已删除 ${outcome.deleted} 条平台发布记录`
+        );
+      } catch (error) {
+        await this.loadRecords().catch(() => {});
+        this.$message.error(
+          "删除任务失败：" + ((error && error.message) || error)
+        );
+      } finally {
+        this.deletingTask = false;
+      }
+    },
     openCanvasPicker(target) {
       if (!this._openingRepublish) this.$refs.canvasPicker.open(this.managementKind, target);
     },
@@ -1197,7 +1384,7 @@ export default {
       this.$refs.localPublishRef.open();
     },
     onDropVideoFile(e) {
-      if (this.managementKind !== "local" || this._openingRepublish || this.$refs.canvasPicker.visible) return;
+      if (this._openingRepublish || this.$refs.canvasPicker.visible) return;
       const editor = this.$refs.localPublishRef;
       if (editor.metaVisible || editor.platformVisible || editor.dirPublishVisible || editor.attrsVisible) return;
       // 拖拽视频文件到页面即可进入发布流程（#72），与「选择视频发布」同入口
@@ -1211,6 +1398,7 @@ export default {
         this.$message.warning("请拖入视频文件（支持 mp4/mov/mkv/avi/webm/m4v）");
         return;
       }
+      this.managementKind = "local";
       this.$refs.localPublishRef.open(path);
     },
     async openDirectoryPublish() {
@@ -1225,7 +1413,7 @@ export default {
         type: "get",
         fileName: "pushData",
       }).then((r) => {
-        this.initDataFiltered(r.data || {});
+        if (r && r.success !== false) this.initDataFiltered(r.data || {});
         this.$nextTick(() => this.focusActivityRecord());
       });
     },
@@ -1234,27 +1422,33 @@ export default {
       const recordId = String(this.$route.query.recordId || "");
       const recordDate = String(this.$route.query.recordDate || "");
       if (!recordId) return;
-      const rows = Object.values(this.dataList || {}).flat();
-      let match = null;
-      for (const row of rows) {
-        const detail = (row.showAlltype || []).find((item) =>
-          String(item.id) === recordId &&
-          (!recordDate || String(item.date || "") === recordDate)
-        );
-        if (detail) {
-          match = detail;
-          break;
-        }
-      }
-      if (!match) return;
-      this.managementKind = match.textType;
+      const task = findPublishTaskByRecord(
+        this.allTasks,
+        recordId,
+        recordDate
+      );
+      if (!task) return;
+      const filters = {
+        ...DEFAULT_TASK_FILTERS,
+        contentType: task.textType,
+      };
+      const visibleTasks = sortPublishTasks(
+        filterPublishTasks(this.allTasks, {
+          contentType: task.textType,
+          statusGroup: "all",
+        }),
+        "all"
+      );
+      const index = visibleTasks.findIndex((item) => item.key === task.key);
+      this.managementKind = task.textType;
+      this.taskFilters = filters;
+      this.taskPage = Math.floor(Math.max(0, index) / this.taskPageSize) + 1;
+      this.selectedTaskKey = task.key;
+      this.focusRecordId = recordId;
+      this.taskDrawerVisible = true;
       this.$nextTick(() => {
-        const target = Array.from(this.$el.querySelectorAll(".progress-row[data-publish-record-id]"))
-          .find((element) => element.dataset.publishRecordId === recordId &&
-            (!recordDate || element.dataset.publishRecordDate === recordDate));
-        if (!target) return;
-        target.scrollIntoView({ block: "center" });
-        target.focus({ preventScroll: true });
+        if (this.$refs.taskList) this.$refs.taskList.scrollToTask(task.key);
+        if (this.$refs.taskDrawer) this.$refs.taskDrawer.focusTargetRecord();
         this.$router.replace({ path: "/video-manager", query: {} }).catch(() => {});
       });
     },
@@ -1299,148 +1493,51 @@ export default {
       }
     },
 
-    async opPt(item) {
-      try {
-        const result = await openLoginWindow(item);
-        if (result && result.ok === false) {
-          this.$message.error(result.message || "打开登录窗口失败");
-        } else if (result && result.reused) {
-          this.$message.info("已切换到已打开的登录窗口");
-        }
-      } catch (e) {
-        this.$message.error(
-          "打开登录窗口失败：" + (e && e.message ? e.message : e)
-        );
-      }
-    },
-
-    handleDelete(item, dateKey) {
-      const promises = item.showAlltype.map((v) =>
-        dataRequest({
-          type: "delete",
-          fileName: "pushData",
-          item: {
-            id: v.id,
-            date: dateKey,
-          },
-        })
-      );
-      Promise.all(promises).then(() => {
-        const idx = this.dataList[dateKey].indexOf(item);
-        if (idx >= 0) this.dataList[dateKey].splice(idx, 1);
-        if (this.dataList[dateKey].length === 0) {
-          this.$delete(this.dataList, dateKey);
-        }
-      });
-    },
   },
 };
 </script>
 
 <style lang="scss" scoped>
-@import "@/styles/variables.scss";
-
-.toolbar {
-  margin-bottom: 16px;
-  padding: 16px 20px;
-  background: $cardBg;
-  border: 1px solid $borderColor;
-  border-radius: 4px;
+.video-manager-page {
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
 }
 
-.toolbar-inner {
+.publish-page-head {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
+  gap: 16px;
+  margin-bottom: 14px;
 }
 
-.toolbar-left,
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+.publish-page-title {
+  min-width: 0;
 
-.toolbar-label {
-  font-size: 13px;
-  color: #909399;
-  margin-right: 4px;
-}
+  h1 {
+    margin: 0;
+    color: var(--text);
+    font-size: 22px;
+    font-weight: 650;
+    line-height: 1.3;
+  }
 
-.info-box {
-  min-height: 120px;
-}
-
-.record-card {
-  ::v-deep .el-card__body {
-    padding-top: 0;
+  p {
+    margin: 6px 0 0;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.55;
   }
 }
 
-.mb8 {
-  margin-bottom: 8px;
-}
-
-.date-label {
-  color: #303133;
-  font-weight: 600;
-}
-
-.status-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.progress-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-
-.progress-detail {
+.head-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  max-width: 390px;
-  flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.inspect-window-btn {
-  padding: 4px 8px;
-  font-size: 12px;
-  margin-left: 2px;
-}
-
-.progress-count {
-  font-size: 12px;
-  color: #666;
-}
-
-.progress-count.success {
-  color: #2e8b57;
-}
-
-.progress-count.fail {
-  cursor: default;
-}
-
-/* 有失败截图的记录：次数可点，提示用户能回看当时的页面 */
-.progress-count.fail-clickable {
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-}
-
-.progress-count.fail-clickable:hover {
-  color: #f56c6c;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 8px;
 }
 
 .shot-body {
@@ -1459,7 +1556,7 @@ export default {
 
 .shot-img {
   max-width: 100%;
-  border: 1px solid $borderColor;
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 
@@ -1469,19 +1566,18 @@ export default {
   font-size: 13px;
 }
 
-.pt-name {
-  cursor: pointer;
-  /* 带账号名后可能较长：限宽省略，完整内容放在 title 里 */
-  flex: 0 0 auto;
-  max-width: 180px;
-  margin-right: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+@media (max-width: 820px) {
+  .video-manager-page {
+    padding: 14px 14px 22px;
+  }
 
-.fail {
-  color: #c00;
-  cursor: pointer;
+  .publish-page-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .head-actions {
+    justify-content: flex-start;
+  }
 }
 </style>

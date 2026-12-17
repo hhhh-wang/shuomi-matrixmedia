@@ -346,6 +346,11 @@
       "file": "scripts/test-publish-history-export.js"
     },
     {
+      "name": "publish-task-center",
+      "file": "scripts/test-publish-task-center.js",
+      "description": "发布任务台：跨平台任务聚合、状态优先级、筛选计数、排期排序、深链定位与模板编译"
+    },
+    {
       "name": "publish-skipped-exit",
       "file": "scripts/test-publish-skipped-exit.js"
     },
