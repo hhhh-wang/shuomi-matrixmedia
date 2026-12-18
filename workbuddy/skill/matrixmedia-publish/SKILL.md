@@ -24,7 +24,7 @@ allowed-tools: Bash, Read
 | 通用    | `matrixmedia`（PATH 中可用时）                                                                                                    |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | macOS   | `/Applications/matrixmedia.app/Contents/MacOS/matrixmedia`                                                                        |
-| Windows | `"%LOCALAPPDATA%\Programs\matrixmedia\matrixmedia.exe"`；自定义/管理员安装时在 `"C:\Program Files\matrixmedia\matrixmedia.exe"` |
+| Windows | `"%LOCALAPPDATA%\Programs\ShuomiMatrix\matrixmedia.exe"`；自定义/管理员安装时在 `"C:\Program Files\ShuomiMatrix\matrixmedia.exe"` |
 | Linux   | `matrixmedia`（deb/rpm）或 AppImage 文件的绝对路径                                                                                |
 
 注意：Windows 安装器会把安装目录写入用户 PATH，但**只对安装后新启动的终端/应用生效**。若 `matrixmedia` 在 PATH 找不到（典型：workbuddy 内嵌 gitbash 在安装前已启动），直接试上表的绝对路径，或提示用户重启终端/应用。

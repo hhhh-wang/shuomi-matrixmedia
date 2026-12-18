@@ -1,5 +1,27 @@
 !include "WinMessages.nsh"
 
+; 安装目录使用二开品牌名，实际可执行文件仍保留 matrixmedia.exe，兼容 CLI 和旧版数据。
+!ifdef APP_FILENAME
+  !undef APP_FILENAME
+!endif
+!define APP_FILENAME "ShuomiMatrix"
+
+; 旧版安装器会从注册表恢复 matrixmedia；在模式页离开后更新安装路径。
+!ifndef BUILD_UNINSTALLER
+!ifdef allowToChangeInstallationDirectory
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE mmNormalizeInstallDirectory
+  Function mmNormalizeInstallDirectory
+    StrCpy $0 $INSTDIR "" -12
+    StrCmp $0 "\matrixmedia" 0 mmNormalizeInstallDirectoryDone
+    StrLen $1 $INSTDIR
+    IntOp $1 $1 - 12
+    StrCpy $2 $INSTDIR $1
+    StrCpy $INSTDIR "$2\ShuomiMatrix"
+    mmNormalizeInstallDirectoryDone:
+  FunctionEnd
+!endif
+!endif
+
 !macro mmUpdateUserPath action
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"

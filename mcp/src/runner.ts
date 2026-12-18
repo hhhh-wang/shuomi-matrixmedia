@@ -71,8 +71,8 @@ export function defaultInstallLocations(): string[] {
     const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(
       (p): p is string => Boolean(p)
     );
-    // 当前安装目录由 executableName 决定为 matrixmedia；其余为历史版本目录，保留兼容探测
-    const dirs = ['matrixmedia', '矩媒', 'MatrixMedia', 'matrix-video'];
+    // 当前二开版安装目录为 ShuomiMatrix；其余目录保留兼容探测
+    const dirs = ['ShuomiMatrix', 'matrixmedia', '矩媒', 'MatrixMedia', 'matrix-video'];
     return [
       ...dirs.map(d => path.join(local, 'Programs', d, 'matrixmedia.exe')),
       ...pf.flatMap(p => dirs.map(d => path.join(p, d, 'matrixmedia.exe'))),

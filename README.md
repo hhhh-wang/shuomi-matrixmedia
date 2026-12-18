@@ -289,7 +289,7 @@ ELECTRON_RUN_AS_NODE= electron . cli history --help
 
 ### Windows：安装即可用
 
-Windows NSIS 安装包从 `0.4.5` 起会在安装时自动把应用安装目录加入当前用户 `PATH`，并固定 CLI 命令名为 `matrixmedia`。安装完成并重新打开终端后，可直接执行：
+Windows NSIS 安装包从 `0.4.5` 起会在安装时自动把应用安装目录加入当前用户 `PATH`，并固定 CLI 命令名为 `matrixmedia`。默认用户安装目录为 `%LOCALAPPDATA%\Programs\ShuomiMatrix`，其中的可执行文件仍为 `matrixmedia.exe`。安装完成并重新打开终端后，可直接执行：
 
 ```bash
 matrixmedia cli login --help
